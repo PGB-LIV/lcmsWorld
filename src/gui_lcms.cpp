@@ -48,7 +48,10 @@ ImFont* gui::bold;
 // const char * identFilters = ".csv\0\0";
 const char* identFilters = ".csv\0.txt\0.mzid\0.mzid.gz\0.mztab\0\0";
 
-char* lcmsFilters = "\0\0";
+// Default list, used until setupReaders() runs (and if no Readers folder is found).
+// It matches what setupReaders() builds from the built-in types: an "all types" entry first.
+const char* lcmsFilters = ".lcms .mzml .raw\0.lcms\0.mzml\0.raw\0\0";
+// File types lcmsWorld loads itself; setupReaders() adds those from reader executables.
 std::vector <std::string> lcmsFileFilters = { ".lcms",".mzml",".raw" };
 
 //char* lcmsFilters = ".lcms\0.mzml\0.raw\0\0";
@@ -100,7 +103,7 @@ void gui::setupReaders()
 	}
 	struct dirent* ent;
 
-	std::vector <std::string> newFileFilters = { ".lcms" };
+	std::vector <std::string> newFileFilters = lcmsFileFilters;
 
 
 	while ((ent = readdir(dir)) != NULL) {
@@ -150,7 +153,9 @@ void gui::setupReaders()
 					std::cout << "adding parser for extension " + extension << "  for " << description << "  \n";
 					fileReaders.push_back(extension);
 					fileReaders.push_back(executable);
-					newFileFilters.push_back(extension);
+					// a reader may handle a built-in type (e.g. .raw); don't list it twice
+					if (std::find(newFileFilters.begin(), newFileFilters.end(), extension) == newFileFilters.end())
+						newFileFilters.push_back(extension);
 				}
 
 			}

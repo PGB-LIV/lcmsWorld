@@ -565,6 +565,9 @@ void Builder::setCallbacks(Landscape* l)
 
 	l->readyToDraw();
 
+	// A failed earlier load calls Cache::closeCache(), which sets processQueue to false;
+	// without resetting it here, the queue threads below exit at once and nothing is drawn.
+	Cache::processQueue = true;
 	std::thread t1(Cache::processLoadQueue);
 	t1.detach();
 	std::thread t2(Cache::processmakeQueue);
