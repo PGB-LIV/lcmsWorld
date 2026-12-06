@@ -556,7 +556,7 @@ void Builder::setCallbacks(Landscape* l)
 	std::cout << " Callbacks set \n";
 	l->setMakeMeshCallback(Cache::makeMeshStandard);
 
-	l->setLoadCallback(Cache::loadDataFromCache);
+	l->setLoadCallback(Cache::setLoadRequests);
 
 	l->setDrawCallback(Render::drawTile);
 

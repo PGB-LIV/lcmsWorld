@@ -35,6 +35,7 @@
 #include "SystemSetup.h"
 #include "Input2.h"
 #include "gui.h"
+#include "TileSelect.h"
 
 #define  DEPTH_OFFSET 20.0f 
 const float Render::highThreshold = 0;
@@ -44,11 +45,6 @@ const float normalAmbientLevel = 0.7f;
 const float flatAmbientLevel = 1.1f;
 
 float ambientLevel = 0.9f;
-
-std::deque<DeferDraw> Render::deferredQueue;
-std::deque<DeferDraw> Render::drawDeferredQueue;
-std::deque<DeferDraw> Render::tileQueue;
-std::deque<DeferDraw> Render::drawTileQueue;
 
 bool Render::drawWireFrame = true;
 
@@ -60,6 +56,7 @@ GLuint Render::ModelMatrixID;
 GLuint Render::XFilterID;
 GLuint Render::YFilterID;
 GLuint Render::ZFilterID;
+GLuint Render::tileClipID;
 GLuint Render::zScaleID;
 GLuint Render::zMaxID;
 
@@ -295,7 +292,10 @@ bool Render::setup()
 	XFilterID = glGetUniformLocation(programID, "xFilter");
 	YFilterID = glGetUniformLocation(programID, "yFilter");
 	ZFilterID = glGetUniformLocation(programID, "zFilter");
-	
+	// -1 with the macOS shaders, which have no clipping (glUniform ignores -1)
+	tileClipID = glGetUniformLocation(programID, "tileClip");
+	std::cout << "tile clip uniform location " << (int)tileClipID << "\n";
+
 
 	zMaxID = glGetUniformLocation(programID, "zMax");
 	zScaleID = glGetUniformLocation(programID, "zScale");
@@ -344,6 +344,7 @@ bool Render::setup()
  
 	// Get a handle for our "LightPosition" uniform
 	glUseProgram(programID);
+	setTileClip(SelClip{ false, 0, 0, 0, 0 });
 
 	glUniform1f(ambientID, ambientLevel);
 
@@ -419,6 +420,8 @@ glm::dmat4  Render::prepareView(Landscape* l)
 
 	// Use our shader
 	glUseProgram(programID);
+	// nothing is clipped unless drawTile asks for it
+	setTileClip(SelClip{ false, 0, 0, 0, 0 });
 
 	// Compute the MVP matrix from keyboard and mouse input
 
@@ -928,14 +931,12 @@ void Render::drawBaseMesh(bool wire)
 
 
 
-//This is something of a bodge - elemnts that are being faded must be drawn last
-//they are drawn in reverse order, as the latest elements shold be the least detailed (i.e. largest)
-// however it shouldn't really matter
 void renderSetup();
 
-//wireframe is drawn afterward - avoids v. frequent GL state changes
-std::vector<GLDraw *> wireBuffer;
-std::vector<GLDraw*> drawWireBuffer;
+//wireframe is drawn afterward - avoids v. frequent GL state changes;
+//each keeps its tile's clip rectangle
+struct WireDraw { GLDraw* drawObject; SelClip clip; };
+std::vector<WireDraw> wireBuffer;
 
 void Render::drawTarget()
 {
@@ -1023,238 +1024,71 @@ void Render::drawTarget()
 			delete(t);
 			t = NULL;
 		}
-	
+
 #endif
 }
 
-std::mutex render_copy_mutex;
-
-void Render::copyBuffer()
+void Render::setTileClip(const SelClip& clip)
 {
- 
-#ifdef THREADED
-	std::lock_guard<std::mutex> guard(render_copy_mutex);
-
-	drawTileQueue.clear();
-	
-	drawTileQueue = tileQueue;
-	tileQueue.clear();
-	
-	drawWireBuffer = wireBuffer;
-	drawDeferredQueue = deferredQueue;
-	wireBuffer.clear();
-	deferredQueue.clear();
-#endif
-
+	// the fragment shader discards anything outside this x (m/z) and z (time) range
+	if (clip.on)
+		glUniform4f(tileClipID, (float)clip.x0, (float)clip.x1, (float)clip.z0, (float)clip.z1);
+	else
+		glUniform4f(tileClipID, -1e30f, 1e30f, -1e30f, 1e30f);
 }
 
-
+// Draws the wireframes queued by drawTile, each with its tile's clip rectangle.
 void Render::drawDeferred()
 {
-
-//	glActiveTexture(GL_TEXTURE0);
-//	glBindTexture(GL_TEXTURE_2D, Texture);
-		//	drawMesh(drawObject, false);
-	// std::cout << " render " << temptileQueue.size() << "\n";
-	
-#ifdef THREADED
-
-	std::deque<DeferDraw>tempDeferQueue;
-	std::deque<DeferDraw>temptileQueue;
-	std::vector<GLDraw*> drawWireBufferCopy;
-	if (1)
-	{
-		std::lock_guard<std::mutex> guard(render_copy_mutex);
-		temptileQueue = drawTileQueue;
-		drawWireBufferCopy = drawWireBuffer;
-		tempDeferQueue = drawDeferredQueue;
-
-	}
-	for (auto dd : temptileQueue)
-	{
-
-		glUniform1f(AlphaID, dd.alpha);
-		drawMesh(dd.drawObject, false);
-	}
-
-
-
-
-	for (auto dd : tempDeferQueue)
-
-	{
-
-		glUniform1f(AlphaID, dd.alpha);
-		drawMesh(dd.drawObject, false);
-	}
-
-#else
- 
-
-	for (auto dd : deferredQueue)
-
-	{
-
-		glUniform1f(AlphaID, dd.alpha);
-		drawMesh(dd.drawObject, false);
-	}
-	deferredQueue.clear();
-
-#endif
-	
-
 	glUniform1f(AlphaID, 1.0);
 
 	glUniform1f(ambientID, 0.2f);
-//	glUniform1i(TextureID, 0);
 	glUniform1i(LightPowerID, 0);
-
-	//		glBindTexture(GL_TEXTURE_2D, PlainTexture);
 
 	glm::vec3 lightPos = glm::vec3(0, -1e9, 00);
 	glUniform3f(LightID, lightPos.x, lightPos.y, lightPos.z);
 	glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
- 
-#ifdef THREADED
-	for (auto drawObject : drawWireBufferCopy)
-	{
-		glUniform1f(AlphaID, drawObject->alpha);
-		glBindVertexArray(drawObject->vao);
-		glDrawElements(GL_LINES, drawObject->size, GL_UNSIGNED_INT, nullptr);
-	}
 
-#else
-	for (auto drawObject : wireBuffer)
+	for (const WireDraw& w : wireBuffer)
 	{
-		glUniform1f(AlphaID, drawObject->alpha);
-		glBindVertexArray(drawObject->vao);
-		glDrawElements(GL_LINES, drawObject->size, GL_UNSIGNED_INT, nullptr);
- 	}
+		setTileClip(w.clip);
+		glUniform1f(AlphaID, w.drawObject->alpha);
+		glBindVertexArray(w.drawObject->vao);
+		glDrawElements(GL_LINES, w.drawObject->size, GL_UNSIGNED_INT, nullptr);
+	}
 	wireBuffer.clear();
-#endif
+	setTileClip(SelClip{ false, 0, 0, 0, 0 });
+
 	glUniform1f(AlphaID, 1.0);
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
 	glUniform1f(ambientID, ambientLevel);
-	
-	
- 
-
-
- 
-	 
- 
-
 }
 
-
-
-
-void Render::drawTile(Tile* tile, bool isFading)
+// Draws one tile, clipped to clip when it stands in for a child that is not loaded yet.
+void Render::drawTile(Tile* tile, const SelClip& clip)
 {
- 
-	
-	if (tile->LOD == -2)
- 
- 
- 	if (rand() & 15)
-		{
-			//std::cout << tile->id << " , " << tile->getMZData()->size() << "  , " << tile->getMZData()->getScans().size()<< "\n";
-			return;
-
-		}
-
 	GLMesh* glMesh = tile->getGLMesh();
-
-	double time = Input::averageTime;
-
-	float alpha = 1.0;
-	if (isFading == false)
-	{
-		//are actually drawing it..
-		if (tile->getScreenSize() > 0.07)
-			tile->fader.reset();
-
-	}
-	else
-	{
-		tile->fader.process(time);
-		if (tile->fader.isVisible() == false)
-			return;
-		alpha = tile->fader.getAlpha();
-	}
-
-
-	//	if (tile->drawStatus != ready)
-	//		return;
 	if (glMesh == NULL)
 	{
 		std::cout << "null mesh " << tile->id << "\n";
-
 		return;
 	}
 
- 
- 
-#if 0
-	if (drawn_tiles.count(tile->id) == 0)
-	{
-		drawn_tiles.insert(tile->id);
+	setTileClip(clip);
+	drawMesh(glMesh->getDrawObject(), false);
+	setTileClip(SelClip{ false, 0, 0, 0, 0 });
 
-		// mesh may be invalidated
-		//	std::cout << " new tile : " << tile->id << " id - s " << tile->getMesh()->getSize() << " " << drawn_tiles.size() << " : \n ";
-
-	}
-#endif
-
- 
- // std::cout << " draw tile : " << tile->id << " id - s " << tile->getScreenSize() << " " << drawn_tiles.size() << " : \n ";
-
- 
-
-	GLDraw *drawObject = glMesh->getDrawObject();
-
-	// should be off-screen
-	if (tile->getScreenSize() < 0)
-	{
-		 
-		return;
-	}
-	if (alpha < 1.0f)
-	{
-		DeferDraw dd = { alpha, drawObject };
-		deferredQueue.push_back(dd);
-		return;
-	}
-	else
-	{
-#ifdef THREADED
- 		DeferDraw dd = { alpha, drawObject };
-		tileQueue.push_back(dd);
-#else
-	 	drawMesh(drawObject, false);
-#endif
-	}
-
-	 //	if (tile->getScreenSize() > .05)
 	if (tile->getwGLMesh() != NULL)
 	if (drawWireFrame)
 	{
-		alpha = (float) std::min(.6, tile->getCameraDistance()/4.0);
-
- 
-
-
+		float alpha = (float) std::min(.6, tile->getCameraDistance()/4.0);
 		if (alpha > 0.02)
 		{
-		
-			drawObject = tile->getwGLMesh()->getDrawObject();
+			GLDraw* drawObject = tile->getwGLMesh()->getDrawObject();
 			drawObject->alpha = alpha;
-			wireBuffer.push_back(drawObject);
- 		}
-
+			wireBuffer.push_back({ drawObject, clip });
+		}
 	}
-
-
 }
 

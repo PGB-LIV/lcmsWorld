@@ -7,8 +7,7 @@
 #include <mutex>
 #include <atomic>
 #include <deque>
-#include "Fader.h"
- 
+
 #include "Landscape.h"
 
 class Tile
@@ -18,8 +17,6 @@ public:
 	Tile(Landscape* o)
 	{
 		owner = o;
-		random = std::rand();
-
 	}
 	
 	~Tile();
@@ -70,10 +67,23 @@ public:
 
 	// Written by the main, load and mesh threads, so it must be atomic.
 	std::atomic<DrawStatus> drawStatus{ DrawStatus::noData };
-	void setScreenSize(glm::mat4 matrix, glm::vec2 view);
-	
- 
-	inline double getScreenSize() { return screenArea; }
+
+	// The tile has GPU meshes that can be drawn (a rebuild in progress keeps the old ones).
+	inline bool isDrawable()
+	{
+		DrawStatus s = drawStatus;
+		return s == DrawStatus::ready || s == DrawStatus::reCreateMesh || s == DrawStatus::reCreatingMesh
+			|| s == DrawStatus::reCreateGLMesh || s == DrawStatus::reCreatingGLMesh;
+	}
+
+	// Used by Landscape's tile selection (TileSelect) and its tile budget.
+	int selIndex = -1;        // position in Landscape::tileList and Landscape::selTiles
+	int gridW = 0, gridH = 0; // cells along m/z and time of square tiles, set with the data; 0 = unknown
+	bool tracked = false;     // counted against the tile budget (in Landscape::trackedTiles)
+	int lastUsedFrame = 0;    // last frame the selection used or wanted the tile
+	int getNumDataPoints() { return numDataPoints; }
+	void setGridSize();
+
 	void clearGLMesh(bool rebuild);
 	void clearMesh(bool rebuild);
 	void clearGLMesh() { clearGLMesh(false); }
@@ -123,7 +133,6 @@ public:
 	// a tile to be loaded into memory
 	unsigned int id = 0;
 	int LOD = 0;
-	Fader fader;
 
 	static void setChildren();
 	Range<mzFloat> mzRange;
@@ -158,21 +167,17 @@ public:
 		return false;
 	}
  
+	// Frees the tile's GPU meshes, CPU mesh and data (main thread only). Returns false, and
+	// frees nothing, while a worker thread owns the tile.
 	bool unLoad();
 
 	// use this to see if it is actually going to be visible
 	inline bool isOnScreen()
 	{
-	 
+
 		return (Globals::getCurrentTime().time - lastVisible.time < visTime);
 	}
 
- 
-	void setScreenSize()
-	{
- 
-		setScreenSize(owner->transformMatrix, owner->viewport);
-	}
 	inline bool hasData()
 	{
 		if (drawStatus > DrawStatus::loadingData)
@@ -233,51 +238,6 @@ public:
 	}
 
 
-	double cachePriority;
-
-	void storePriority()
-	{
-		cachePriority = lastDrawn.time + id/1000; // +screenArea; //  + screenArea + LOD / 10 + id / 100;
-	}
-
- 
-	static bool compareTilePtrReverse(Tile* a, Tile* b) {
-
- 
-
-		return (a->cachePriority > b->cachePriority);
-
-		
-	
-	}
-	
-	float cacheLocation;
-	void storeLocation()
-	{
-
-		cacheLocation = screenLocation;
-
- 
-
-	}
-
-	//beware that this may change - may need to cache values
-	static bool compareTilePtr(Tile* a, Tile* b) {
-//		if ((Globals::getCurrentTime().time - a->lastVisible.time < visTime) != (Globals::getCurrentTime().time - b->lastVisible.time < visTime))
-//			return ((Globals::getCurrentTime().time - a->lastVisible.time < visTime) < (Globals::getCurrentTime().time - b->lastVisible.time < visTime));
-		//		return a->screenArea < b->screenArea;
-
-//		if (a->LOD != b->LOD)
-//		return (a->LOD > b->LOD);
-
-		if (a->cacheLocation * (a->LOD + 1) != b->cacheLocation * (b->LOD + 1))
-		return (a->cacheLocation *(a->LOD+1) > b->cacheLocation * (b->LOD+1));
-
-		return (a->id < b->id);
-		//	return screenArea * LOD > rhs.screenArea*rhs.LOD;
-		///
-	}
-
 	Landscape* owner = NULL;
 	Tile * parent = NULL;
 	TimeStamp childTime = { 0 };
@@ -286,53 +246,19 @@ public:
 
 	// a tile may be visible, but too large/small to be drawn itself - this is when it was actually drawn
 	TimeStamp lastDrawn = { 0 };
-	void setScreenSizeMaxSibling(std::vector<Tile*> sibs);
-	float screenArea = -1;
 private:
 	signalFloat maxSignal;
-	float screenLocation = 20;
-	//when it was last on or near the screen somewhere - whether drawn or not
 
-	
 	bool hasMzData = false;
-
-
-	float lastScreenArea = -2;
-	int random;
 
 	int numDataPoints = 0;
 
 	static float visTime ;
 
 	float cameraDistance = -2;
-	inline glm::vec4  transform(glm::vec3  input);
 
 	//where to load data from
 	DataSource source;
-	
-	
-	// notification that it is visible
-	inline void onScreenNow()
-	{
- 
-
-		lastVisible = Globals::getCurrentTime();
-		
-
-		//temporary - pass it back up the tree so that parents are not unloaded
-		//this should not be apermanent chage
-		
-		  return;
-		auto p = parent;
-
-		while (p != NULL) {
-			if (p->id < 2)
-				
-			std::cout << " set p " << p->id << "\n";
-			p->onScreenNow();
-			p = p->parent;
-		}
-	}
 
 	bool dataLoaded = false;
  

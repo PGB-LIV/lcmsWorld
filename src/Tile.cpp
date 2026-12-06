@@ -20,10 +20,8 @@ Tile::Tile(int lod, DataSource src, Landscape* o)
 
 	LOD = lod;
 	source = src;
- 
-	random = std::rand();
 
-	
+
 	owner->registerTile(this);
 
 }
@@ -79,395 +77,6 @@ void clipping(float& x1, float& y1, float& x2, float& y2)
 			x1 += (u1 * dx),
 			y1 += (u1 * dy);
 	}
-}
-
-void Tile::setScreenSizeMaxSibling(std::vector<Tile*> sibs)
-{
-	auto maxSa = screenArea;
-	auto maxCd = cameraDistance;
-	for (auto child : sibs)
-	{
-		maxSa = std::max(child->screenArea, maxSa);
-		maxCd = std::min(child->cameraDistance, maxCd);
-
-	}
-	screenArea = maxSa;
-	cameraDistance = maxCd;
-}
-
-void Tile::setScreenSize(glm::mat4 matrix, glm::vec2 view)
-{
-	Camera* c = owner->getCamera();
-	auto centre_mz = c->currentTarget.mz;
-	auto centre_lc = c->currentTarget.lc;
-
-
-	 
-
-	if (owner->xScale == 0)
-	{
-		screenArea = 0;
-		if (LOD == 0)
-			screenArea = 1;
-
-		
-	 
-		return;
-	}
-	double x1 = mzRange.min;
-	double x2 = mzRange.max;
-	double y1 = lcRange.min;
-	double y2 = lcRange.max;
-#if 0
-	glm::vec4  p1 = transform({ x1,y1,0 });
-	glm::vec4  p2 = transform({ x1,y2,0 });
-	glm::vec4  p3 = transform({ x2,y1,0 });
-	glm::vec4  p4 = transform({ x2,y2,0 });
-
-	p1 = matrix * p1;
-	p1 = p1 / (p1.w);
-	p2 = matrix * p2;
-	p2 = p2 / (p2.w);
-	p3 = matrix * p3;
-	p3 = p3 / (p3.w);
-	p4 = matrix * p4;
-	p4 = p4 / (p4.w);
-
-
-	auto px0 = p1.x;
-	auto px1 = p2.x;
-	auto px2 = p3.x;;
-	auto py0 = std::min(1.0f, p1.y);
-	auto py1 = std::min(1.0f, p2.y);
-	auto py2 = std::min(1.0f, p3.y);
-	auto area = std::abs(px0 * (py1 - py2) + px1 * (py2 - py0) + px2 * (py0 - py1)) / 2;
-
-	auto minx = std::abs(p1.x);
-	minx = std::min(minx, std::abs(p2.x));
-	minx = std::min(minx, std::abs(p3.x));
-	minx = std::min(minx, std::abs(p4.x));
-
-	auto miny = std::abs(p1.y);
-	miny = std::min(miny, std::abs(p2.y));
-	miny = std::min(miny, std::abs(p3.y));
-	miny = std::min(miny, std::abs(p4.y));
-	if (miny > 1.1)
-		return;
-	if (id == 0)
-		std::cout << area << "  " << minx << "," << miny << "\n";
-
-	auto maxy = std::max(p1.y, p2.y);
-	maxy = std::max(maxy, p3.y);
-	if (maxy > 1.2)
-		return;
-
-	screenArea = area / 100.0;
-	onScreenNow();
-	//	std::cout << area << "\n";
-	return;
-
-#else
-	double z1 = 0;
-	double z2 = maxSignal;
-	
-	// To reduce cpu load, don't do them all every frame (mask = 2^n-1)
-	int mask = 3;
-
-	if ((random & mask) != (Globals::loopCount & mask))
-		return;
- 
-	//if it's  off-screen currently, eventually assume that it will not be a priority
-	screenLocation += .001f;
-
-	int xs = 15;
-	int ys = 16;
-	int zs = 3;
-	if (LOD <2 )
-	{
-		xs = 12;
-		ys = 11;
-		zs = 3;
-	}
-
-	float min_z = 2.1f;
- 
-	float min_xy = 12.1f;
-	glm::vec4 leftPoint = { -10,0,0,-1 };
-	glm::vec4 rightPoint = { 10,0,0, -1 };
-	float left = -3e27f;
-	float right = 3e27f;
-
-	double xp = centre_mz;
-	xp = std::max(xp, x1);
-	xp = std::min(xp, x2);
-
-	double yp = centre_lc;
-	yp = std::max(yp, y1);
-	yp = std::min(yp, y2);
-	if (1)
-	{
-		x1 = xp;
-		x2 = xp;
-		y1 = yp;
-		y2 = yp;
-		xs = 1;
-		ys = 1;
-	}
-
- 
-
-	for (int k = 0; k < zs; k++)
-	{
- 
-
-		double zp = ((z2 - z1) * k / zs) + z1;
-		for (int i = 0; i < xs; i++)
-		{
- 
-
-			double xp = ((x2 - x1) * i / xs) + x1;
-			for (int j = 0; j < ys; j++)
-			{
-				double yp = ((y2 - y1) * j / ys) + y1;
-
-
-
-				glm::vec4  point = transform({ xp,yp,zp });
-				auto tp = matrix * point;
-				tp = tp / (tp.w);
-
-				auto ydist = tp.y + 0.25f;
-
-				auto xy = std::sqrt(tp.x*tp.x + ydist * ydist);
-				min_xy = std::min(min_xy, xy);
-
-				if (tp.z < 1)
-					if (tp.z > 0.0001)
-					{
-
-
-#if 0
-						int label_x = (int)((tp.x + 1)*view.x / 2);
-						int label_y = (int)((-tp.y + 1)*view.y / 2);
-
-						std::string label_text = std::to_string(xy);
-						Label label = { label_x,label_y,label_text,0 };
-
-						owner->addLabel(i, label);
-
-#endif
-
-
-
-						if (std::abs(tp.x) < 2.1)
-							if (std::abs(tp.y) < 2.1)
-							{
-								min_z = std::min(tp.z, min_z);
-
-							}
-
-					}
-				 
-
-			}
-		}
-	}
-	 
-
-	if (min_z < 2)
-	{
- 
- /*
-		float z = (min_z*2)-1;
-		
-		float nearP = Settings::nearPlane;
-		float farP = Settings::farPlane;
-
-		float linearDepth = (2.0f * nearP * farP) / (farP + nearP - z * (farP - nearP));
-		linearDepth /= (farP - nearP);
-
-	 	linearDepth = std::sqrt(linearDepth);
-	  linearDepth = std::sqrt(linearDepth)  ;
- 
-		cameraDistance = std::max(1-(linearDepth*2.3f),0.0f);
-	
- 
-	*/	
-
-
-		float mx = mzRange.max - mzRange.min;
-		float ly = lcRange.max - lcRange.min;
-		mx *= owner->xScale;
-		mx *= Settings::scale.x * 4;
-
-//		if ((rand()&2047)==0)
-//			std::cout << Settings::scale.x << "\n";
-		ly *= owner->yScale;
-		float area = (mx * ly) * Settings::DetailConstant;
-		area = std::sqrt(area);
-
-		area = std::max(mx, ly) * Settings::DetailConstant;;
-		auto detail = Settings::detail * Settings::detail * 0.3f;
-		detail = std::max(detail, 1.0f);
-
-
-		area *= detail -0.9f;
- 
-
-		area *= (float) Globals::windowScale;
-		//a coarse approach to adjust by size of model
-
- 		{
-		 
-	 
-			if (owner->numDataPoints < 1.5e8)
-				area *= 2;
-
-			if (owner->numDataPoints < 8.5e8)
-
-				area *= 2;
-		}
- 
- 
-		min_z = min_z * min_z   ;
-		screenArea = (1.0f - (min_z  )) * area;
-
- 
-	 	screenArea *= 1.4f;
- 
-
-
-		if ((screenArea < lastScreenArea ) && (screenArea > (lastScreenArea*7/8)) )
-			screenArea = lastScreenArea;
-		
-		lastScreenArea = screenArea;
-		screenLocation = min_xy;
-
-
-
-		onScreenNow();
-		return;
-	}
- 
-
-	if (min_xy < 2.5)
-	{
-		
-
-		//enough to load, not enough to require display
-		screenArea = 0.0041 * 2 * 4; //  0.004f * 2;;
-
-
-	//	screenArea = -2;
-
-
-		if ((screenArea < lastScreenArea) )
-			screenArea = lastScreenArea;
-		lastScreenArea = screenArea;
-
-		screenLocation = min_xy;
-		return;
-	}
-
-	screenArea = 0; //  screenArea * .9;
-	return;
-
-	//to draw labels on tiles
-#if 0  
-	float tx = (x1 ) ;
-	float ty = (y1 ) ;
- 
-
-	tx = (x1 + x2) / 2;
-	ty = (y1 + y2) / 2;
-
-	if (LOD != 1)
-	return;
- 
- 
-	 
-	Tile* tile = this;
-
- 
-	for (int i = 0; i < 2; i++)
-	{
-		// screenArea = 0;
-		tx = x1;
-		ty = y1;
-		if (i == 0)
-		{
-			ty = (y1 + y2) / 2;
-			tx = (x1 + x2) / 2;
-		}
-
-		glm::vec4  mid = transform({ tx,ty,0 });
-		auto m = matrix * mid;
-		m = m / (m.w);
-
-		if (m.z < 1)
-			if (m.z > 0.0001)
-				if (std::abs(m.x) < 1.1)
-					if (std::abs(m.y) < 1.1)
-					{
-						int label_x = (int)((m.x + 1)*view.x / 2);
-
-
-						int label_y = (int)((-m.y + 1)*view.y / 2);
-						std::string label_text = std::to_string(LOD) + " " + std::to_string(id) + " " + std::to_string(screenArea);
-						if (parent != NULL)
-
-							label_text = std::to_string(LOD) + " " + std::to_string(id) + " " + std::to_string(parent->id) + " " + std::to_string(screenArea);
-
-						label_text = std::to_string((int)tx);
-						if (i > 0)
-							label_text = std::to_string((int)ty);
-						Label label = { label_x,label_y,label_text,0 };
-
-						if (screenArea > 0.0001)
-							owner->addLabel(i, label);
-					}
-	}
-#endif
-#endif
-}
-
-inline glm::vec4  Tile::transform(glm::vec3 input)
-{
-	//todo
-	//owner dereferencing should be removed, and values cached
- 
-
-
-	auto y1 = input.y;
-	glm::vec4  result;
-	y1 -= (owner->worldLcRange.min + owner->worldLcRange.max) / 2;
-
-
-	y1 *= owner->yScale;
-
-	auto x1 = input.x;
-	x1 -= (owner->worldMzRange.min + owner->worldMzRange.max) / 2;
-	x1 *= (mzFloat)owner->xScale;
-
-
-	auto z1 = input.z;
-	z1 *= owner->zScale;
-	//then convert them - e.g., function could be logarithmic
-	//note it is already normalised into 3d world space, which is current undefined
-	z1 = Mesh::convertZ(z1);
-	/*
-
-	result.x = x1 * Settings::scale.x;
-	result.z = y1 * Settings::scale.y;
-	result.y = z1 * Settings::scale.z;
-	*/
-	result.x = x1;
-	result.z = y1;
-	result.y = z1;
-//	std::cout << Settings::xScale << " , " << Settings::yScale << ", " << Settings::zScale << "\n";
-	result.w = 1;
-	return result;
-
 }
 
 
@@ -651,10 +260,30 @@ void Tile::setMZData(MZData* n)
 	drawStatus = DrawStatus::noMesh;
 	numDataPoints = n->info.num_points;
 	maxSignal = n->info.signalRange.max;
- 
+	setGridSize();
 
 	updateWorldRange(n->info);
 	hasMzData = true;
+}
+
+// Grid size used by the tile selection: square tiles have one m/z column per point of a scan
+// and one row per scan; jagged tiles have no grid (0, and the selector estimates one).
+void Tile::setGridSize()
+{
+	if (mzdata != NULL && mzdata->type == MZDataType::square)
+	{
+		// the longest scan (MZData::getMaxSize is only set by setRange, which loading skips)
+		int w = 0;
+		for (auto scan : mzdata->getScans())
+			w = std::max(w, (int)scan->getIntensity().size());
+		gridW = w;
+		gridH = (int)mzdata->getScans().size();
+	}
+	else
+	{
+		gridW = 0;
+		gridH = 0;
+	}
 }
 
 /*
@@ -675,43 +304,27 @@ DrawStatus Tile::getChildrenStatus()
 }
 */
 
-std::mutex loadLock;
+// Main thread only (deletes GPU meshes). In loadingData, creatingMesh and reCreatingMesh a
+// worker thread may be using the tile, so nothing is freed. An empty tile stays empty.
 bool Tile::unLoad()
 {
-//	if (drawStatus != DrawStatus::ready)
-//		return false;
+	DrawStatus s = drawStatus;
+	if (s == DrawStatus::loadingData || s == DrawStatus::creatingMesh || s == DrawStatus::reCreatingMesh)
+		return false;
 
-	if (drawStatus == DrawStatus::ready)
-	{
-		clearGLMesh();
- 
-	}
-	if (drawStatus == DrawStatus::noGLMesh)
-	{
-		clearMesh();
-		drawStatus = DrawStatus::noMesh;
+	delete wglMesh;
+	delete glMesh;
+	wglMesh = NULL;
+	glMesh = NULL;
+	delete mesh;
+	mesh = NULL;
+	hasMzData = false;
+	delete mzdata;
+	mzdata = NULL;
 
-	}
-
-	if (drawStatus == DrawStatus::noMesh)
-	{
-		loadLock.lock();
-		if (drawStatus == DrawStatus::noMesh)
-		{
-					hasMzData = false;
-					drawStatus = DrawStatus::noData;
-					//need to make sure it's not loading!
- 					delete mzdata;
-					mzdata = NULL;
-					
-		}
-		loadLock.unlock();
-	}
-	screenLocation = 20;
-	screenArea = -2;
-	lastScreenArea = -2;
+	if (s != DrawStatus::empty)
+		drawStatus = DrawStatus::noData;
 	return true;
-
 }
 int numTileMeshesSet = 0;
 
@@ -852,9 +465,6 @@ GLMesh* Tile::setGLMesh( bool recreate)
 //	std::cout << numTileMeshesSet << " , " << numTileMeshesDeleted << "  " << numTileMeshesSet - numTileMeshesDeleted << "\n";
 	//don't try and delete it again
 	mesh = NULL;
-	
-	owner->dataLoaded(this);
-
 
 	return glMesh;
 }
@@ -881,11 +491,12 @@ void Tile::deSerialiseData(const std::vector<byte> &buf)
 		mzdata = new MZData();
  
 	mzdata->deSerialise(buf);
+	setGridSize(); // before the state change below, which makes it visible to the main thread
 
 	assert(mesh == NULL);
+	hasMzData = true;
 	drawStatus = DrawStatus::noMesh;
 	bufferLock.unlock();
-	hasMzData = true;
 }
 
 Tile::~Tile()

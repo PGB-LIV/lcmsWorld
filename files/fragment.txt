@@ -10,6 +10,7 @@ in float Valpha;
 in vec3 EyeDirection_cameraspace;
 in vec3 LightDirection_cameraspace;
 in float vertexAttributeI;
+in vec2 clipXZ;
 
 
 out vec4  FragColor;
@@ -24,8 +25,14 @@ uniform float ambient;
 uniform float zHighlightFilter;
 uniform	float LightPower;
 uniform float zScale;
+// x0, x1, z0, z1: a tile drawn in place of a child that is not loaded yet shows only this
+// rectangle; (-1e30, 1e30, -1e30, 1e30) when nothing is clipped (Render::setTileClip)
+uniform vec4 tileClip;
 
 void main(){
+
+	if (clipXZ.x < tileClip.x || clipXZ.x > tileClip.y || clipXZ.y < tileClip.z || clipXZ.y > tileClip.w)
+		discard;
 
 	if (Position_worldspace.y < zFilter)
 		discard;

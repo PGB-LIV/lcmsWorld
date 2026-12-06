@@ -8,18 +8,10 @@
 class Landscape;
 class GLMesh;
 class Tile;
+struct SelClip;
 
 class Render
 {
-
-
-	static std::deque<DeferDraw> deferredQueue;
-	static std::deque<DeferDraw> drawDeferredQueue;
-	static std::deque<DeferDraw> tileQueue;
-	static std::deque<DeferDraw> drawTileQueue;
-
-	
-
 	static GLuint programID;
  	// Get a handle for our "MVP" uniform
 	static GLuint MatrixID;
@@ -28,6 +20,9 @@ class Render
 	static GLuint XFilterID;
 	static GLuint YFilterID;
 	static GLuint ZFilterID;
+	static GLuint tileClipID;
+	// Restricts drawing to a model-space rectangle on the ground; clip.on = false: no clipping.
+	static void setTileClip(const SelClip& clip);
 	static GLuint zScaleID;
 	static GLuint zMaxID;
 	
@@ -80,8 +75,6 @@ public:
 	static GLuint attribID;
 	static GLuint vertexNormal_modelspaceID;
 
-	static void copyBuffer();
-
 	const static float highThreshold;
 	static void readyTiles(Landscape *l);
 	static void rebuildWireframe();
@@ -113,7 +106,7 @@ public:
 	static glm::dmat4  prepareView(Landscape* l);
 
 
-	static void drawTile(Tile* tile, bool isFading);
+	static void drawTile(Tile* tile, const SelClip& clip);
 
 	static bool setup();
 };

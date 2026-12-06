@@ -10,6 +10,7 @@
 #include <thread>
 #include <fstream>
 #include <atomic>
+#include <unordered_set>
 #include "shader.hpp"
 #include "texture.hpp"
 #include "Structs.h"
@@ -66,6 +67,7 @@ std::atomic<bool> Cache::processQueue{ true };
 std::mutex Cache::loadmtx;
 std::condition_variable Cache::loadcv;
 std::vector<Tile*> Cache::loadQueue;
+Tile* Cache::loadingTile = NULL;
 std::mutex Cache::loadQueueLock;
 int Cache::make_tiles = 0;
 int Cache::made_tiles = 0;
@@ -304,92 +306,93 @@ void Cache::processLoadQueue()
 
 	while (processQueue)
 	{
-		// std::this_thread::sleep_for(std::chrono::milliseconds(2));
-
-		// loadQueue is only read under loadQueueLock. lck (loadmtx) is held all the time except
-		// while waiting, so loadDataFromCache cannot notify between this check and the wait.
+		// loadQueue is only read under loadQueueLock. lck (loadmtx) is held from here until the
+		// wait, so setLoadRequests cannot notify between this check and the wait.
 		loadQueueLock.lock();
 		if (loadQueue.empty())
 		{
 			queueSize = 0;
 			loadQueueLock.unlock();
 			loadcv.wait(lck);
-		}
-		else
-		{
-
-			// just store the values so that they don't change during sort
-			for (auto t : loadQueue)
-				t->storeLocation();
-
-			queueSize = loadQueue.size();
-			std::sort(loadQueue.begin(), loadQueue.end(), Tile::compareTilePtr);
-
-
-			Tile* tile = loadQueue.back();
-			loadQueue.pop_back();
-
-			loadQueueLock.unlock();
- #if 1
-
-			// remove tiles from queue if they are no longer needed 
-			//make sure that this is smaller then the amount needed to reload them....
-	
-//			tile->setScreenSize();
-
-
-			if ((tile->getScreenSize() <= 0.003) && (tile->LOD > 1) )
-			{
-				// only if still loadingData: the main thread may have changed it meanwhile
-				DrawStatus expected = DrawStatus::loadingData;
-				tile->drawStatus.compare_exchange_strong(expected, DrawStatus::noData);
-
-			}
-			else
-#endif
-			{
-				DataSource d = tile->getSource();
-				if (d.size > 0)
-				{
-					auto data = getData(d);
-
-					if (data.size() != d.size)
-					{
-						//we had an error, so stick it back in the queue
-						//if it's an http error, there should be some delay
-						std::cout << " size mismatch " << data.size() << " , " << d.size << "\n";
-
-						loadQueueLock.lock();
-						loadQueue.push_back(tile);
-						loadQueueLock.unlock();
-					}
-					else
-
-						tile->deSerialiseData(data);
-					// data.clear();
-				}
-			}
-
+			continue;
 		}
 
+		// setLoadRequests keeps the queue sorted: the last tile has the highest priority
+		queueSize = (int)loadQueue.size();
+		Tile* tile = loadQueue.back();
+		loadQueue.pop_back();
+		loadingTile = tile;
+		loadQueueLock.unlock();
+
+		// loadmtx is released while reading, so the main thread never waits for a read
+		lck.unlock();
+		loadTile(tile);
+		lck.lock();
+
+		loadQueueLock.lock();
+		loadingTile = NULL;
+		loadQueueLock.unlock();
 	}
 	loadQueueEnded = true;
 
 }
 
-void Cache::loadDataFromCache(Tile* tile)
+// Reads one tile's data from the cache file (load thread).
+void Cache::loadTile(Tile* tile)
 {
+	// only the main thread's request (loadingData) is acted on
+	if (tile->drawStatus != DrawStatus::loadingData)
+		return;
 
+	DataSource d = tile->getSource();
+	if (d.size <= 0)
+	{
+		// nothing stored for this tile: it can never be drawn
+		tile->drawStatus = DrawStatus::empty;
+		return;
+	}
 
-	loadQueueLock.lock();
+	auto data = getData(d);
+	if (data.size() != d.size)
+	{
+		//we had an error, so stick it back in the queue
+		//if it's an http error, there should be some delay
+		std::cout << " size mismatch " << data.size() << " , " << d.size << "\n";
 
-	loadQueue.push_back(tile);
-	loadQueueLock.unlock();
-	// Taking loadmtx waits until the load thread is really waiting (or busy), so the
-	// notify below cannot fall in the gap after it saw an empty queue.
+		std::lock_guard<std::mutex> g(loadQueueLock);
+		loadQueue.insert(loadQueue.begin(), tile); // lowest priority
+		return;
+	}
+	tile->deSerialiseData(data);
+}
+
+// Main thread, once a frame: the tiles to load, highest priority first, all in state
+// loadingData. They replace the queue. A queued tile that is no longer wanted goes back to
+// noData (only if still loadingData). The tile being read now is neither queued nor touched.
+void Cache::setLoadRequests(const std::vector<Tile*>& requests)
+{
+	{
+		std::lock_guard<std::mutex> g(loadQueueLock);
+		std::unordered_set<Tile*> wanted(requests.begin(), requests.end());
+		for (Tile* t : loadQueue)
+		{
+			if (wanted.count(t) == 0)
+			{
+				DrawStatus expected = DrawStatus::loadingData;
+				t->drawStatus.compare_exchange_strong(expected, DrawStatus::noData);
+			}
+		}
+		// stored lowest priority first, so the load thread takes the last one in O(1)
+		loadQueue.assign(requests.rbegin(), requests.rend());
+		if (loadingTile != NULL)
+			loadQueue.erase(std::remove(loadQueue.begin(), loadQueue.end(), loadingTile), loadQueue.end());
+		if (loadQueue.empty())
+			return;
+	}
+	// Taking loadmtx waits until the load thread is waiting or reading, so the notify
+	// below cannot fall in the gap after it saw an empty queue.
 	{ std::lock_guard<std::mutex> g(loadmtx); }
 	loadcv.notify_all();
-	return;
 }
 
 

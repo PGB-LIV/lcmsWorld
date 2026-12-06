@@ -20,27 +20,9 @@
 #include "glm/glm.hpp"
 #include "glm/gtc/matrix_transform.hpp"
 #include "glm/gtx/transform.hpp" // after <glm/glm.hpp>
+#include "glm/gtc/type_ptr.hpp"
 
- 
-//#define DISABLE_UNLOADING
-const static int maxGB = 12;
-
-const static int TILES_PER_GB = 350;
-const static int MIN_TILES = 2500;
-static int tilesInRam = MIN_TILES;
-
-static int GLtilesPerFrame = 500;
-static int GLtilesThisFrame = 0;
-static int loadTilesPerFrame = 2500;
-static int loadTilesThisFrame = 0;
-//at what size to bother drawing child
-//if it's smaller than this, it will be just left empty
-const static double minSize = 0.005*2     *4 ;
-const double minSizePreload = 0.002*2  * 1.5;
-const double min_draw_size =  0.0001 * 1 ;
-const static double maxSize = 0.25 * 2 * 1;
-const static double maxSizePrepare = 0.24 * 2 *1;
-
+#include "Settings.h"
 
 
 Landscape::Landscape()
@@ -52,18 +34,11 @@ Landscape::Landscape()
 	viewData = { 3500,40000 * 16/9,40000 };
 #endif
  
-	int gb = std::min((int) (System::systemMemory+.5), maxGB);
-
-	tilesInRam = (int) (MIN_TILES +gb*TILES_PER_GB);
-	//tilesInRam = std::min(tilesInRam, TILES_PER_GB * 3);
-
-
-
-	/// <summary>
-#ifdef DISABLE_UNLOADING
-	tilesInRam = 2 << 30;
-#endif
- 	std::cout << "capping memory at " << tilesInRam << " tiles for "<<gb<<" GB  \n";
+	// The tile budget never changes during the session (tiles hold at most ~6,000 points each,
+	// so a count of tiles is a fair measure of memory).
+	int gb = std::min((int) (System::systemMemory+.5), Settings::tileBudgetMaxGB);
+	maxTiles = Settings::tileBudgetMinTiles + gb * Settings::tileBudgetTilesPerGB;
+ 	std::cout << "tile budget " << maxTiles << " tiles for " << gb << " GB\n";
 	Range<mzFloat> t1;
 	t1.min = mzFloat_max;
 	t1.max = mzFloat_min;
@@ -209,142 +184,6 @@ void Landscape::reMake()
 		reMake(tile);
 }
 
-std::deque<Tile*> makeGLMeshQueue;
-
-void Landscape::prepareTile(Tile* tile)
-{
-	
-	double maxSize = maxSizePrepare;
-
-	
- 
-	
-	if (tile->LOD == 0)
-	tile->setScreenSize(transformMatrix, viewport);
-
-
-	// which children to prepare...
-	
-	
-	//size will be -1 if tile can not be seen
-	//if this one is quite big, prepare all of its children (as long sas they can be seen)
-
-	if ((tile->getScreenSize() > maxSize) || tile->LOD == 0)
-	{
-	 
-
-		for (auto child : tile->getChildren())
-		{
-			child->setScreenSize(transformMatrix, viewport);
-		//	std::cout << " set size " << child->LOD << "  - " << child->getScreenSize() << "\n";
-
-		}
-
-		//test of setting each tile to the max of its siblings
-		//so that all are drawn together, preventing missing tiles from breaking the rendering
-		if (0)
-		for (auto child : tile->getChildren())
-		{
-			child->setScreenSizeMaxSibling(tile->getChildren());
-
-		}
-
-
-
-		
-		for (auto child : tile->getChildren())
-		{
-			// child->setScreenSize(transformMatrix, viewport);
-
-	//		 std::cout << child->getScreenSize() << " <? " << minSize << "   " << (int)tile->drawStatus << " \n";
-
-			if ((child->getScreenSize() >= minSizePreload) )
-			{
-				 
-				prepareTile(child);
-			}
-		}
-	}
- 
- 
-
-//	if (tile->LOD ==0)
-
-	
-
-	if (tile->drawStatus == DrawStatus::noData)
-	{
- 	if (loadCallback != NULL)
-		{
-
-		if (loadTilesThisFrame-- < 0)
-			return;
-
- 
-				tile->drawStatus = DrawStatus::loadingData;
-
-				loadCallback(tile);
- 
-		}
-
-	}
-	
-		if (tile->drawStatus == DrawStatus::reCreateMesh)
-		{
-			//testing (should be clear, but just in case)
-			tile->clearMesh();
-			tile->drawStatus = DrawStatus::reCreatingMesh;
-			makeMeshCallback(tile);
-			makeGLMeshQueue.push_back(tile);
-
-
-		}
-	if (tile->drawStatus == DrawStatus::noMesh)
-	{
-
-		tile->drawStatus = DrawStatus::creatingMesh;
-		makeMeshCallback(tile);
-		makeGLMeshQueue.push_back(tile);
-	}
-
-	// Be aware that this may not always get called
-	// i.e., a tile can be loaded, then go out of scope
-	// unused tile cleanup should cope with this situation
-	// (i.e., it looks like a memory leak, but isn't)
-
-	if (tile->drawStatus == DrawStatus::noGLMesh)
-	{
-		if (GLtilesThisFrame-- > 0)
-		{
-			tile->drawStatus = DrawStatus::creatingGLMesh;
-			tile->setGLMesh();
-		}
-	}
-	if (tile->drawStatus == DrawStatus::reCreateGLMesh)
-	{
-		if (GLtilesThisFrame-- > 0)
-		{
-			tile->drawStatus = DrawStatus::reCreatingGLMesh;
-			tile->setGLMesh(true);
-		}
-	}
-}
-
-
-void  Landscape::prepareTiles(const std::vector<Tile*> tiles)
-{
-	if (makeMeshCallback == NULL)
-		return;
-
-	GLtilesThisFrame = GLtilesPerFrame;
-	loadTilesThisFrame = loadTilesPerFrame;
-	//This meanst that all top-level tiles are prepated
-	for (Tile* tile : tiles)
-	{
-
-		prepareTile(tile);
-	}
-}
 void Landscape::updateCamera(float time)
 {
 	if (camera == NULL)
@@ -1558,126 +1397,6 @@ inline glm::vec4  Landscape::transform(glm::vec3 input)
 
 
 
-void Landscape::draw(Tile* tile)
-{
-	 checkReBuild();
-
-
-	if (tile->mzRange.max < filter.mzRange.min)
-		return;
-	if (tile->mzRange.min > filter.mzRange.max)
-		return;
-
-
-	if (tile->lcRange.max < filter.lcRange.min)
-		return;
-	if (tile->lcRange.min > filter.lcRange.max)
-		return;
-
-
-		auto children = tile->getChildren();
-
-		int visChildren = 0;
-		int readyChildren = 0;
-
-		if ((tile->getScreenSize() > maxSize)  )
-		for (auto child : children)
-		{
-
-			// check children are all ready
-
-//			if ((child->getScreenSize() >= -1)) // minSize)  )
-
-			if ((child->getScreenSize() >  minSize)  )
-			{
-				visChildren++;
-
-
-				if (canDraw(child))
-					readyChildren++;
-
- 
-					
-			}
-
-			if (Globals::currentTime.time - child->lastDrawn.time < 3e6)
-				readyChildren++;
-
-		}
-
-		bool drawChildren = false;
-		if (visChildren > 0)
-		{
-			if ((Globals::currentTime.time - tile->childTime.time) < 1e6)
-			{
-			//	drawChildren = true;
-
-			}
-		}
-
-
-		if ((visChildren > 0) && (readyChildren >= visChildren))
-		{
-			tile->childTime = Globals::currentTime;
-				drawChildren = true;
-
-		}
-
-		//we can definitely draw children instead
-		if (drawChildren)
-		{
-
-
-			//drawCallback(tile, false);
-
-
-			tile->childTime = Globals::currentTime;
-			for (auto child : children)
-			{
-				draw(child);
-			}
-
-
-
-
-		//	if (tile->isOnScreen())
-			//should only draw here if fading out
-			if ((tile->drawStatus == DrawStatus::ready)
-				|| (tile->drawStatus == DrawStatus::reCreatingMesh)
-				|| (tile->drawStatus == DrawStatus::reCreateMesh)
-				|| (tile->drawStatus == DrawStatus::reCreateGLMesh)
-				|| (tile->drawStatus == DrawStatus::reCreatingGLMesh))
-			{
- 
-				drawCallback(tile, true);
-			
-
-			}
-  		return;
-		}
-		
-
-
-	//	 	if (tile->getScreenSize() > 0.01)
-		//if (tile->isOnScreen())
-		if ((tile->drawStatus == DrawStatus::ready)
-			|| (tile->drawStatus == DrawStatus::reCreatingMesh)
-			|| (tile->drawStatus == DrawStatus::reCreateMesh)
-			|| (tile->drawStatus == DrawStatus::reCreateGLMesh)
-			|| (tile->drawStatus == DrawStatus::reCreatingGLMesh))
-		{
-		 
-			// std::cout << " stgatus "<< (int) tile->drawStatus << "  " << tile->getScreenSize() <<  "   " << tile->id <<"  : " << tile->LOD <<"\n";
-			drawCallback(tile, false);
-
-			
-			tileDrawn(tile);
-		}
-
- 
-
-}
-
 GLMesh* Landscape::makeBaseQuads(GLuint textureId)
 {
 	
@@ -1895,306 +1614,12 @@ GLMesh* Landscape::makeBaseMesh(GLuint textureId)
 }
 
  
-void Landscape::dataLoaded(Tile* tile)
-{
-	loadedDataTiles.push_back(tile);
-	 
-}
-
-void Landscape::manageQueue()
-{
-
-	if (loadedDataTiles.size() < 5)
-		return;
- 
-
- 
-
-	std::vector<Tile*> notReady;
- 
- // take them in order of when they were last actually drawn
-	// in the event of a tie, remove lowest lod?
- 
-	
-
-	if (loadedDataTiles.size() > tilesInRam)  
-	{
- 
-		//copying a priority value to not invalidate sort
-		for (auto t : loadedDataTiles)
-			t->storePriority();
-
-		std::sort(loadedDataTiles.begin(), loadedDataTiles.end(), Tile::compareTilePtrReverse);
-		Tile* next = loadedDataTiles.back();
-		std::cout << 1e-6*(Globals::currentTime.time - loadedDataTiles[0]->lastDrawn.time) << "  most recent \n";
-		std::cout << loadedDataTiles.back()-> id << "   " <<  1e-6 * (Globals::currentTime.time - loadedDataTiles.back()->lastDrawn.time) << "  least recent \n";
-		std::cout << loadedDataTiles.back()->id << "   " << 1e-6 * (Globals::currentTime.time - loadedDataTiles.back()->lastLoaded.time) << "  least recent \n";
-
-		int numToClear = 90;
-
-		//clear max 90 per frame
- 		while (loadedDataTiles.size() > std::max(1, tilesInRam - numToClear))
-		{
-
-	 
-		 
-
-			Tile* next = loadedDataTiles.back();
-			loadedDataTiles.pop_back();
-
-		 // if it was recently loaded, don't remove it (and will assume that we need more memory)
-			if ((Globals::currentTime.time - next->lastLoaded.time) < (30*1e6))
-			{
-				
-				tilesInRam = tilesInRam * 1.4;
-				std::cout << " Increase ram usage " << tilesInRam << "\n";
-
-				numToClear++;
-
-				notReady.push_back(next);
-				continue;
-
-			}
-
-			if (next->unLoad() == false)
-			{
-				numToClear++;
-				notReady.push_back(next);
-
-			}
-
-		}
-		for (auto t : notReady)
-			loadedDataTiles.push_back(t);
-
-	}
-
-	
-}
 inline void Landscape::tileDrawn(Tile* tile)
 {
 	//is actually being drawn (but may be offscreen)
 	tile->beingDrawn();
  
 }
-
-inline bool Landscape::canDraw(Tile *tile)
-{
-	auto children = tile->getChildren();
-
-	int visChildren = 0;
-	int readyChildren = 0;
-	
-	//  can we draw this one?
-	if (tile->getScreenSize() > min_draw_size)
-		if ((tile->drawStatus == DrawStatus::ready)
-			|| (tile->drawStatus == DrawStatus::reCreatingMesh)
-			|| (tile->drawStatus == DrawStatus::reCreateMesh)
-			|| (tile->drawStatus == DrawStatus::reCreateGLMesh)
-			|| (tile->drawStatus == DrawStatus::reCreatingGLMesh))
-		{
-			return true;
-		}
-
-	//only check chilren if this is quite large
- 	if ((tile->getScreenSize() > maxSize) )
-
-
-
-	for (auto child : children)
-	{
-		 
-		//if ((child->getScreenSize() >-2)) //    minSize)  )
-			if ((child->getScreenSize() > minSize)  )
-		{
-			visChildren++;
-			if (canDraw(child))
-				readyChildren++;
-		}
-
- 
-		// if any of the children were drawn recently, then we can draw them
-		// (to prevent removing children, then re-adding them moments later)
-		//may leave a blank space for a moment, but it's better than removing and re-adding
-	 
-		if (Globals::currentTime.time - child->lastDrawn.time < 2e6)
-		{
-			readyChildren += 256;
-		}
-
-	}
-
-	//we can definitely draw children instead
-	if ((visChildren > 0) && (visChildren == readyChildren))
-		return true;
-
-
-	
-	return false;
-}
-
-
-bool stillDrawing = false;
-
-
-#if 0
-//non-parallel version
-
-void Landscape::drawTiles(const std::vector<Tile*> draw_tiles)
-{
-
-
-	Globals::setCurrentTime();
-
-
-
-	if (draw_tiles.size() < 1)
-		return;
-	if (drawCallback == NULL)
-		return;
-
-
-	if (1)
-	{
-		bool all_drawn = true;
-		int cnt = 0;
-		int cd = 0;
-
-		for (Tile* tile : draw_tiles)
-		{
-			int ds = (int)tile->drawStatus.load();
-			cnt++;
-
-
-			//		drawCallback(tile);
-			//		continue;
-
-			if (canDraw(tile))
-			{
-				cd++;
-				draw(tile);
-			}
-
-
-		}
-
-		Render::drawDeferred();
-		Render::drawTarget();
-		manageQueue();
-		drawCubes();
-
-	}
-
-	static GLMesh* targetMesh = NULL;
-
-
-	//this regenerates the meshes list every frame
-
-
-
-	if ((targetMesh == NULL))
-	{
-
-		//		
-		static const GLfloat g_vertex_buffer_data[] = { 0,0,0,  0,0,1,  1,0,0 , 0,0,1,   1,0,0,  1,0,1 };
-
-		std::vector<glm::vec3> vertex_vec;
-		std::vector<glm::vec2> uv_vec;
-
-		for (int i = 0; i < sizeof(g_vertex_buffer_data) / sizeof(g_vertex_buffer_data[0]); i += 3)
-		{
-			GLfloat x, y, z;
-			x = (g_vertex_buffer_data[i + 0] - .5f) * -300;
-			y = (g_vertex_buffer_data[i + 1]) * 300;
-			z = (g_vertex_buffer_data[i + 2] - .5f) * 300;
-			vertex_vec.push_back(glm::vec3(x, y, z));
-			uv_vec.push_back(glm::vec2(-g_vertex_buffer_data[i + 0], -g_vertex_buffer_data[i + 2]));
-		}
-
-
-		Mesh* newMesh = new Mesh(vertex_vec, uv_vec);
-		targetMesh = new GLMesh(newMesh, false);
-
-		delete newMesh;
-	}
-
-	if (targetMesh != NULL)
-		Render::drawCubeMeshDirection(targetMesh, 0);
-
-
-}
-
-
-#else
-
- void Landscape::drawTiles(const std::vector<Tile*> draw_tiles)
-{
-	 
- 
-
-	 Globals::setCurrentTime();
-
- 
-
-
-	if (stillDrawing)
- 		 return;
-
- 
-
-	if (draw_tiles.size() < 1)
-		return;
-	if (drawCallback == NULL)
-		return;
-	
-	stillDrawing = true;
- 
-	if (1)
-	{
-		bool all_drawn = true;
-		int cnt = 0;
-		int cd = 0;
-
-		for (Tile* tile : draw_tiles)
-		{
-			int ds = (int)tile->drawStatus.load();
-			cnt++;
-
-
-			//		drawCallback(tile);
-			//		continue;
-
-			if (canDraw(tile))
-			{
-				cd++;
-				draw(tile);
-			}
-
-
-		}
- 
-		 
-	}
-
-
-	 
-	 
-	Render::copyBuffer();
-
-	stillDrawing = false;
- 
-
-}
-
-
-
-
-
-
-#endif
-
-
-
 
 void Landscape::updateViewport(int x, int y)
 {
@@ -2233,16 +1658,224 @@ void Landscape::updateLandscape(glm::dmat4 matrix)
 	if (Settings::showNumbers)
 	if (readyToDrawFlag)
 		addMarkers();
- 
- 
-		prepareTiles(tiles);
 
+	addPendingTiles();
 
-		addPendingTiles();
- 
+	// nothing to select until a builder thread has finished the tiles and set the callbacks
+	if (!readyToDrawFlag || makeMeshCallback == NULL || loadCallback == NULL)
+		return;
+	// built here, on the main thread, the first frame the tiles are complete
+	if (selTiles.size() != tileList.size())
+		buildSelectIndex();
 
-	return;
+	frame++;
+	SelInput in = makeSelectInput();
+	SelOutput sel = selectTiles(in);
 
+	prepareUsedTiles(sel.used);
+	requestWantedTiles(sel.want);
+	unloadOldTiles();
+
+	prevRefined = sel.refined;
+	currentSelection = std::move(sel);
+}
+
+// Builds the selector's copy of the tile tree: one SelTile per tile, in tileList order.
+void Landscape::buildSelectIndex()
+{
+	int n = (int)tileList.size();
+	for (int i = 0; i < n; i++)
+		tileList[i]->selIndex = i;
+
+	selTiles.assign(n, SelTile());
+	selIsRoot.assign(n, 0);
+	for (int i = 0; i < n; i++)
+	{
+		Tile* tile = tileList[i];
+		SelTile& s = selTiles[i];
+		s.mzMin = tile->mzRange.min;
+		s.mzMax = tile->mzRange.max;
+		s.rtMin = tile->lcRange.min;
+		s.rtMax = tile->lcRange.max;
+		for (Tile* child : tile->getChildren())
+			s.children.push_back(child->selIndex);
+		updateSelGrid(tile);
+	}
+
+	selRoots.clear();
+	for (Tile* tile : tiles)
+	{
+		selRoots.push_back(tile->selIndex);
+		selIsRoot[tile->selIndex] = 1;
+	}
+	std::cout << "tile selection index: " << n << " tiles, " << selRoots.size() << " top-level\n";
+}
+
+// A tile's grid as the selector sees it: the real grid once its data has been loaded
+// (square tiles), otherwise an estimate of sqrt(points) cells along each axis.
+void Landscape::updateSelGrid(Tile* tile)
+{
+	int estimate = (int)std::sqrt((double)std::max(1, tile->getNumDataPoints()));
+	SelTile& s = selTiles[tile->selIndex];
+	s.gridW = tile->gridW > 0 ? tile->gridW : estimate;
+	s.gridH = tile->gridH > 0 ? tile->gridH : estimate;
+}
+
+// The highest a peak can reach in model space (before the view's scaling): the vertex
+// shader divides heights by peakScale / 100, caps them at the peak height, then applies
+// the square-root or log transform (files/vertex.txt).
+double Landscape::modelMaxHeight()
+{
+	double h = transform(glm::vec3(worldMzRange.min, worldLcRange.min, worldSignalRange.max)).y;
+	h = h * 100.0 / std::max(1.0f, Settings::peakScale);
+	h = std::min(h, (double)viewData.peakHeight);
+	if (Settings::transformType == sqrtTransform)
+		h = std::sqrt(h + 1);
+	if (Settings::transformType == logTransform)
+		h = std::log2(h + 1);
+	return std::max(h, 0.0);
+}
+
+SelSettings Landscape::selectSettings()
+{
+	return { Settings::cellPxAtDetail1, Settings::refineHysteresis, Settings::selectBudgetFraction,
+	         Settings::evictDownToFraction, Settings::keepFrames, Settings::focusFromBottom };
+}
+
+SelInput Landscape::makeSelectInput()
+{
+	SelInput in;
+	in.tiles = &selTiles;
+	in.roots = &selRoots;
+	// the same model space as Landscape::transform
+	in.t = { (worldMzRange.min + worldMzRange.max) / 2.0, (worldLcRange.min + worldLcRange.max) / 2.0,
+	         (double)xScale, (double)yScale };
+	in.vp = glm::value_ptr(transformMatrix);
+	in.viewW = viewport.x;
+	in.viewH = viewport.y;
+	in.detail = Settings::detail;
+	in.maxHeight = modelMaxHeight();
+	in.isResident = [this](int idx) { return tileList[idx]->isDrawable(); };
+	in.prevRefined = &prevRefined;
+	in.budget = { maxTiles };
+	in.settings = selectSettings();
+	return in;
+}
+
+// Tiles the picture depends on: keep them, and finish any rebuild after a settings change.
+void Landscape::prepareUsedTiles(const std::vector<int>& used)
+{
+	glTilesThisFrame = Settings::GLtilesPerFrame;
+	for (int idx : used)
+	{
+		Tile* tile = tileList[idx];
+		tile->lastUsedFrame = frame;
+		if (tile->drawStatus == DrawStatus::reCreateMesh)
+		{
+			tile->drawStatus = DrawStatus::reCreatingMesh;
+			makeMeshCallback(tile);
+		}
+		else if (tile->drawStatus == DrawStatus::reCreateGLMesh && glTilesThisFrame > 0)
+		{
+			glTilesThisFrame--;
+			tile->drawStatus = DrawStatus::reCreatingGLMesh;
+			tile->setGLMesh(true);
+		}
+	}
+}
+
+// Moves each wanted tile one step towards drawable, highest priority first, and hands
+// the tiles to load to the load thread.
+void Landscape::requestWantedTiles(const std::vector<SelWanted>& want)
+{
+	std::vector<SelWanted> sorted = want;
+	std::stable_sort(sorted.begin(), sorted.end(),
+		[](const SelWanted& a, const SelWanted& b) { return a.priority > b.priority; });
+
+	std::vector<Tile*> loadList; // highest priority first
+	for (const SelWanted& w : sorted)
+	{
+		Tile* tile = tileList[w.idx];
+		tile->lastUsedFrame = frame;
+		DrawStatus s = tile->drawStatus;
+		if (s == DrawStatus::noData)
+		{
+			tile->drawStatus = DrawStatus::loadingData;
+			trackTile(tile);
+			loadList.push_back(tile);
+		}
+		else if (s == DrawStatus::loadingData)
+		{
+			loadList.push_back(tile); // still wanted: stays in the load queue
+		}
+		else if (s == DrawStatus::noMesh)
+		{
+			trackTile(tile); // top-level tiles of a new conversion arrive with data
+			updateSelGrid(tile);
+			tile->drawStatus = DrawStatus::creatingMesh;
+			makeMeshCallback(tile);
+		}
+		else if (s == DrawStatus::noGLMesh && glTilesThisFrame > 0)
+		{
+			glTilesThisFrame--;
+			tile->drawStatus = DrawStatus::creatingGLMesh;
+			tile->setGLMesh();
+		}
+		// empty: nothing to do; other states: a worker thread is busy with it
+	}
+	loadCallback(loadList);
+}
+
+void Landscape::trackTile(Tile* tile)
+{
+	if (tile->tracked)
+		return;
+	tile->tracked = true;
+	trackedTiles.push_back(tile);
+}
+
+// Keeps the number of tracked tiles within maxTiles (TileSelect chooseEvictions).
+void Landscape::unloadOldTiles()
+{
+	if ((int)trackedTiles.size() <= maxTiles)
+		return;
+
+	std::vector<CacheEntry> entries;
+	entries.reserve(trackedTiles.size());
+	for (Tile* tile : trackedTiles)
+	{
+		DrawStatus s = tile->drawStatus;
+		bool workerOwned = s == DrawStatus::loadingData || s == DrawStatus::creatingMesh || s == DrawStatus::reCreatingMesh;
+		entries.push_back({ tile->selIndex, tile->lastUsedFrame, selIsRoot[tile->selIndex] != 0, workerOwned });
+	}
+
+	int unloaded = 0;
+	for (int idx : chooseEvictions(entries, selTiles, frame, maxTiles, selectSettings()))
+	{
+		Tile* tile = tileList[idx];
+		if (tile->unLoad())
+		{
+			tile->tracked = false;
+			unloaded++;
+		}
+	}
+	trackedTiles.erase(std::remove_if(trackedTiles.begin(), trackedTiles.end(),
+		[](Tile* t) { return !t->tracked; }), trackedTiles.end());
+
+	// at most one log line a second
+	TimeStamp now = Globals::getCurrentTime();
+	if (unloaded > 0 && now.time - lastUnloadLog.time > 1e6)
+	{
+		std::cout << "unloaded " << unloaded << " tiles, " << trackedTiles.size() << " of " << maxTiles << " in use\n";
+		lastUnloadLog = now;
+	}
+}
+
+// The user's m/z and time filter: tiles wholly outside it are not drawn.
+bool Landscape::outsideFilter(Tile* tile)
+{
+	return tile->mzRange.max < filter.mzRange.min || tile->mzRange.min > filter.mzRange.max
+		|| tile->lcRange.max < filter.lcRange.min || tile->lcRange.min > filter.lcRange.max;
 }
 
 
@@ -2258,54 +1891,21 @@ void Landscape::drawTiles()
 	if (drawCallback == NULL)
 		return;
 
+	checkReBuild();
 
-
- 
-	
-#ifdef THREADED 
+	// draw what the last selection chose (Landscape::updateLandscape): each tile whole, or
+	// clipped where it stands in for a child that is not loaded yet
+	for (const SelDraw& item : currentSelection.draw)
 	{
-		std::vector<Tile*> copyTiles(tiles);
-		static int cnt = 0;
-		cnt++;
-		
-
-
-		//maybe don't need to do this every frame, it can take more than 1 frame to do
-		int freq = 0;
-
-		if (0)
-		std::cout << cnt << "\n";
-		
-
-		if ((cnt &freq) == 0)
-		{
-			std::thread t1([this, copyTiles] {drawTiles(copyTiles); });
-			t1.detach();
-
-//			drawTiles(copyTiles);
-
-
-		}
+		Tile* tile = tileList[item.idx];
+		if (!tile->isDrawable() || outsideFilter(tile))
+			continue;
+		drawCallback(tile, item.clip);
+		tileDrawn(tile);
 	}
-#else
-	drawTiles(tiles);
-#endif
-	/*
-	if (1)
-	{
-		std::thread t1([this, copyTiles] {drawTiles(copyTiles); });
-		t1.detach();
-	}
-	else
-	 drawTiles(tiles);
 
-	 */
-
-
- 
 	Render::drawDeferred();
 	Render::drawTarget();
-	manageQueue();
 
 	drawPinstripes();
 
@@ -2682,7 +2282,7 @@ Landscape::~Landscape()
 		delete tile;   // ~Tile frees the CPU mesh and MZData
 	}
 }
-void Landscape::setDrawCallback(void(*callback)(Tile* mesh, bool isFading))
+void Landscape::setDrawCallback(void(*callback)(Tile* tile, const SelClip& clip))
 {
 	drawCallback = callback;
 }
@@ -2691,7 +2291,7 @@ void Landscape::setMakeMeshCallback(void(*callback)(Tile* mesh))
 	makeMeshCallback = callback;
 }
 
-void Landscape::setLoadCallback(void(*callback)(Tile* mesh))
+void Landscape::setLoadCallback(void(*callback)(const std::vector<Tile*>& requests))
 {
 	loadCallback = callback;
 }

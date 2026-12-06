@@ -39,7 +39,9 @@ public:
 	// tile budget (tiles holding data) = min(RAM GB, tileBudgetMaxGB) * tileBudgetTilesPerGB + tileBudgetMinTiles
 	static inline int tileBudgetMinTiles = 2500;
 	static inline int tileBudgetTilesPerGB = 350;
-	static inline double tileBudgetMaxGB = 12;
+	static inline int tileBudgetMaxGB = 12;
+	// at most this many tiles get GPU meshes made per frame (limits frame-time spikes)
+	static inline int GLtilesPerFrame = 500;
 
 	static void setMouse() { 
 		if (Settings::mouseSpeed >= 50)

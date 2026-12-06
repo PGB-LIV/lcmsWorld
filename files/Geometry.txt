@@ -7,6 +7,9 @@ layout(triangle_strip, max_vertices = 3) out;
 in float Valpha[3];
 out float ValphaF;
 
+in vec2 clipXZ[3];
+out vec2 clipXZF;
+
 in vec2 UV[3];
 out vec2 UVF;
 
@@ -54,6 +57,7 @@ void main()
     gl_Position = gl_in[i].gl_Position;
 
 	ValphaF = Valpha[i];
+	clipXZF = clipXZ[i];
 	UVF=UV[i];
 
 	// Normal_cameraspaceF = Normal_cameraspace;

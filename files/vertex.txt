@@ -16,6 +16,8 @@ out vec3 EyeDirection_cameraspace;
 out vec3 LightDirection_cameraspace;
 out float Valpha;
 out float vertexAttributeI;
+// model-space ground position (x: m/z, z: time), for the tile clip test in the fragment shader
+out vec2 clipXZ;
   
 // Values that stay constant for the whole mesh.
 uniform mat4 MVP;
@@ -120,6 +122,7 @@ vertexAttributeI =  0;
 		}
 
 
+	clipXZ = vec2(vp.x, vp.z);
 	Valpha = 1.0f;
 	if ((vp.x < xFilter.x) || (vp.x > xFilter.y) || (vp.z < yFilter.x) || (vp.z > yFilter.y) )
 	{

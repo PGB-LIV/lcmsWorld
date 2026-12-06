@@ -17,8 +17,9 @@ class Cache
 
 	static std::mutex loadmtx;
 	static std::condition_variable loadcv;
-	static std::vector<Tile*> loadQueue;
-	static std::mutex loadQueueLock;
+	static std::vector<Tile*> loadQueue;   // lowest priority first (see setLoadRequests)
+	static Tile* loadingTile;              // the tile the load thread is reading, or NULL
+	static std::mutex loadQueueLock;       // guards loadQueue and loadingTile
 	static int make_tiles;
 	static int made_tiles;
 
@@ -51,7 +52,8 @@ public:
 	static DataSource putData(const std::vector<byte> & data);
 	static void processLoadQueue();
 	static void processmakeQueueFG();
-	static void loadDataFromCache(Tile* tile);
+	static void loadTile(Tile* tile);
+	static void setLoadRequests(const std::vector<Tile*>& requests);
 	static void closeCache();
 	static void processmakeQueue();
 	static void makeMeshStandard(Tile* tile);

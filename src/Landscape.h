@@ -15,6 +15,9 @@
 #include <map>
 #include <chrono>
 #include <thread>
+#include <atomic>
+#include <unordered_set>
+#include "TileSelect.h"
 class Tile;
 class Camera;
 #define zOffset .001f
@@ -36,12 +39,10 @@ public:
 	void setInfo();
 	void addTile(Tile* newTile);
 	void drawTiles();
-	void setDrawCallback(void(*callback)(Tile* mesh, bool isFaded));
-	void setLoadCallback(void(*callback)(Tile* mesh));
+	void setDrawCallback(void(*callback)(Tile* tile, const SelClip& clip));
+	void setLoadCallback(void(*callback)(const std::vector<Tile*>& requests));
 	void setMakeMeshCallback(void(*callback)(Tile* mesh));
 	std::vector<Tile*> &getTiles() { return tiles; }
-	void drawTiles(const std::vector<Tile*> tiles);
-	void prepareTiles(const std::vector<Tile*> tiles);
 	void updateLandscape(glm::dmat4 matrix);
 	void reMake();
 	void updateViewport(int x, int y);
@@ -89,8 +90,6 @@ public:
  
 
  
-
-	void dataLoaded(Tile* tile);
 
 	void tileDrawn(Tile* tile);
 	void addAnnotation(Annotation a);
@@ -256,10 +255,31 @@ private:
 	void findDataPointMin(mzFloat mz, lcFloat lc, Tile* tile);
 
 	void checkReBuild();
-	bool readyToDrawFlag = false;
-	std::vector<Tile*> loadedDataTiles;
+	// set by a builder thread once all tiles exist and the callbacks are set
+	std::atomic<bool> readyToDrawFlag{ false };
 
-	void manageQueue();
+	// Tile selection and memory (see TileSelect.h). Main thread only.
+	std::vector<SelTile> selTiles;       // index = position in tileList
+	std::vector<int> selRoots;           // the top-level tiles
+	std::vector<char> selIsRoot;         // per tile: a top-level tile (never unloaded)
+	std::vector<Tile*> trackedTiles;     // tiles holding or loading data, counted against maxTiles
+	int maxTiles = 0;                    // tile budget, fixed for the session
+	int frame = 0;
+	SelOutput currentSelection;          // what drawTiles draws
+	std::unordered_set<int> prevRefined; // last frame's refined tiles (hysteresis)
+	int glTilesThisFrame = 0;            // GPU meshes still allowed this frame
+	TimeStamp lastUnloadLog = { 0 };
+
+	void buildSelectIndex();
+	void updateSelGrid(Tile* tile);
+	double modelMaxHeight();
+	SelSettings selectSettings();
+	SelInput makeSelectInput();
+	void prepareUsedTiles(const std::vector<int>& used);
+	void requestWantedTiles(const std::vector<SelWanted>& want);
+	void trackTile(Tile* tile);
+	void unloadOldTiles();
+	bool outsideFilter(Tile* tile);
 
 
 	std::vector<byte> serialiseTiles(Tile* tile);
@@ -267,14 +287,11 @@ private:
 	glm::dmat4 transformMatrix;
 	glm::ivec2 viewport;
 	void reMake(Tile* tile);
-	bool canDraw(Tile *tile);
-	void draw(Tile* tile);
 
-	void(*drawCallback)(Tile* tile,   bool isFaded) = NULL;
-	void(*loadCallback)(Tile* tile) = NULL;
+	void(*drawCallback)(Tile* tile, const SelClip& clip) = NULL;
+	void(*loadCallback)(const std::vector<Tile*>& requests) = NULL;
 	void(*makeMeshCallback)(Tile* tile) = NULL;
-	void prepareTile(Tile* tile);
-	
+
 	std::vector<std::vector<Label>> labels;
 
 	std::vector<Tile*> tiles;
