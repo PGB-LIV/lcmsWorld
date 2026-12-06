@@ -1,5 +1,4 @@
 #include "gl3w/gl3w.h" // Include glfw3.h after our OpenGL definitions
-//#define THREADED 0
 
 
 #include <time.h>

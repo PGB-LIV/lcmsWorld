@@ -1,6 +1,3 @@
-//also need to change in Render.cpp
-//#define THREADED 0 
-
 #include "Landscape.h"
 #include "Tile.h"
 
@@ -2259,7 +2256,6 @@ DataPoint Landscape::findDataPoint(mzFloat mz, lcFloat lc, signalFloat sig)
 	//p.lc2 = best.lc2;
 	while (best.tile != NULL)
 	{
-		// std::cout << best.tile->LOD << "   " << best.tile->id << "   " << best.tile->getScreenSize() << "\n";
 		best.tile = best.tile->parent;
 	}
 	
