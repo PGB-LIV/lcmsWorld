@@ -137,7 +137,8 @@ public:
 	static void setChildren();
 	Range<mzFloat> mzRange;
 	Range<lcFloat> lcRange;
-	inline double getCameraDistance() { return cameraDistance; }
+	// how visible this tile's wireframe is (0..1); set each frame by Landscape::drawTiles
+	float lineAlpha = 0;
 
 	// notified that the tile is ready to be drawn, may not actually be visible
 	inline void beingDrawn()
@@ -255,7 +256,6 @@ private:
 
 	static float visTime ;
 
-	float cameraDistance = -2;
 
 	//where to load data from
 	DataSource source;

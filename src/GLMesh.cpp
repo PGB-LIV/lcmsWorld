@@ -94,43 +94,12 @@ GLMesh::GLMesh(Mesh* m, GLMesh* pm)
 
 
 	wireframeShared = true;
-	int size = pm->drawObject.size;
 
-	int wsize = size * 4 / 6;  //for every quad (pair of triangles), we only need two lines to make the wireframe
-	unsigned int* wirem = new unsigned int[wsize];
-	unsigned int* vbb = m->getVB();
-	glm::vec3* vp = m->getVertex();
-
-	auto baseRemoval = Settings::baseRemoval;
-	if ((Settings::showBaseWireframe) && (m->highDetail))
-		baseRemoval = -1;
-
-
-	int j = 0;
-	for (int i = 0; i < size; i += 6)
-	{
-		//remove grid lines for very low triangles
-
-
-		if ((vp[vbb[i]].y + vp[vbb[i + 1]].y + vp[vbb[i + 2]].y < baseRemoval))
-		{
-			wsize -= 4;
-
-		}
-		else
-		{
-			wirem[j++] = vbb[i];
-			wirem[j++] = vbb[i + 4];
-			wirem[j++] = vbb[i];
-			wirem[j++] = vbb[i + 2];
-
-		}
-
-	}
-	assert(j <= wsize);
+	// the line list was made on the mesh thread (Mesh::makeLineIndices): only upload it here
+	int wsize = (int)m->lineIndices.size();
 	glGenBuffers(1, &drawObject.vb);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, drawObject.vb);
-	glBufferData(GL_ELEMENT_ARRAY_BUFFER, wsize * sizeof(unsigned int), wirem, GL_STATIC_DRAW);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, wsize * sizeof(unsigned int), m->lineIndices.data(), GL_STATIC_DRAW);
 
 #ifdef DEBUG_GRAM
 	glMem += wsize * sizeof(unsigned short);
@@ -138,7 +107,6 @@ GLMesh::GLMesh(Mesh* m, GLMesh* pm)
 #endif
 
 	drawObject.size = wsize;
-	delete[] wirem;
 
 
 	drawObject.texture = m->getTexture();

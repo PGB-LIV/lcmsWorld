@@ -27,7 +27,9 @@ struct SelTransform { double mzCentre, rtCentre, kx, kz; };
 struct SelClip { bool on; double x0, x1, z0, z1; };
 struct SelDraw { int idx; SelClip clip; };
 struct SelWanted { int idx; double priority; };
-struct SelBudget { int maxTiles; };
+// maxTiles: the cache limit (tiles holding data); maxSelected: the most tiles one view may
+// use, so the rest of the cache keeps tiles from earlier views (<= 0: no separate limit)
+struct SelBudget { int maxTiles; int maxSelected = 0; };
 
 // Tunable values, filled from Settings.h by the caller (this module does not include it).
 struct SelSettings {
@@ -37,6 +39,17 @@ struct SelSettings {
 	double evictDownToFraction;   // eviction frees tiles until this fraction of the budget is left
 	int keepFrames;               // a tile used within this many frames is never evicted
 	double focusFromBottom;       // load-order focus: this fraction of the view up from the bottom
+	// render distance: a tile whose nearest point is more than this many camera distances
+	// from the eye may be blockier, by (distance / detailDistance)^2; <= 0 turns this off
+	double detailDistance = 0;
+};
+
+// Where the camera is, for the render distance. World space is model space scaled per axis
+// (Render::prepareView); the camera distance (eye to the point it looks at) is in world space.
+struct SelEye {
+	double pos[3] = { 0, 0, 0 };          // the eye, in model space
+	double worldScale[3] = { 1, 1, 1 };   // world length of one model unit along x, y, z
+	double camDist = 0;                   // eye to target, world space; <= 0 turns the rule off
 };
 
 struct SelInput {
@@ -49,6 +62,7 @@ struct SelInput {
 	const std::unordered_set<int>* prevRefined;   // last frame's SelOutput::refined
 	SelBudget budget;
 	SelSettings settings;
+	SelEye eye;
 };
 
 struct SelOutput {
@@ -70,6 +84,8 @@ double visibleCellPx(const SelTile& tile, const SelTransform& t, const double* v
                      double viewW, double viewH, double maxHeight);
 double focusWeight(const SelTile& tile, const SelTransform& t, const double* vp,
                    double viewW, double viewH, double focusFromBottom);
+double farFactor(const SelTile& tile, const SelTransform& t, double maxHeight,
+                 const SelEye& eye, double detailDistance);
 
 // One loaded (or loading) tile, for eviction.
 struct CacheEntry { int idx; int lastUsedFrame; bool isRoot; bool workerOwned; };

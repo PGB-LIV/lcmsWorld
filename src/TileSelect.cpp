@@ -235,6 +235,25 @@ double focusWeight(const SelTile& tile, const SelTransform& t, const double* vp,
 	return 1 / (1 + 2 * dn * dn);
 }
 
+// from Selector.ts nearest and farFactor (render distance)
+// How much blockier a tile may be: 1 within detailDistance camera distances of the eye,
+// beyond that (distance / detailDistance)^2, where distance is from the eye to the tile's
+// nearest point (its box from the ground to maxHeight), in camera distances.
+double farFactor(const SelTile& tile, const SelTransform& t, double maxHeight,
+                 const SelEye& eye, double detailDistance)
+{
+	if (!(detailDistance > 0) || !(eye.camDist > 0))
+		return 1;
+	double x0 = (tile.mzMin - t.mzCentre) * t.kx, x1 = (tile.mzMax - t.mzCentre) * t.kx;
+	double z0 = (tile.rtMin - t.rtCentre) * t.kz, z1 = (tile.rtMax - t.rtCentre) * t.kz;
+	const double* e = eye.pos;
+	double dx = std::max({ x0 - e[0], 0.0, e[0] - x1 }) * eye.worldScale[0];
+	double dy = std::max({ -e[1], 0.0, e[1] - maxHeight }) * eye.worldScale[1];
+	double dz = std::max({ z0 - e[2], 0.0, e[2] - z1 }) * eye.worldScale[2];
+	double d = std::sqrt(dx * dx + dy * dy + dz * dz) / eye.camDist / detailDistance;
+	return d > 1 ? d * d : 1;
+}
+
 // from Selector.ts Node and Heap: a max-heap on px
 struct SelNode {
 	int idx;
@@ -253,7 +272,9 @@ SelOutput selectTiles(const SelInput& in)
 	const SelSettings& s = in.settings;
 	const std::array<SelPlane, 6> planes = frustumPlanes(in.vp);
 	SelOutput out;
-	const double maxCost = in.budget.maxTiles * s.selectBudgetFraction;
+	double maxCost = in.budget.maxTiles * s.selectBudgetFraction;
+	if (in.budget.maxSelected > 0)
+		maxCost = std::min(maxCost, (double)in.budget.maxSelected);
 	int cost = 0;
 	std::priority_queue<SelNode, std::vector<SelNode>, SelNodeLess> heap;
 
@@ -302,7 +323,8 @@ SelOutput selectTiles(const SelInput& in)
 		const std::vector<int>& children = tiles[idx].children;
 		if (!children.empty())
 		{
-			double threshold = s.cellPxAtDetail1 / in.detail;
+			double threshold = (s.cellPxAtDetail1 / in.detail)
+				* farFactor(tiles[idx], in.t, in.maxHeight, in.eye, s.detailDistance);
 			if (in.prevRefined->count(idx))
 				threshold *= s.refineHysteresis;
 			if (n.px > threshold)
@@ -329,11 +351,11 @@ SelOutput selectTiles(const SelInput& in)
 // Only tracked tiles are followed: a tile is loaded only while its parent is loaded, and is
 // unloaded with it, so an untracked tile has no tracked descendants.
 static void collectTracked(int idx, const std::vector<SelTile>& tiles,
-                           const std::unordered_map<int, int>& pos,
-                           const std::unordered_set<int>& removed, std::vector<int>& group)
+                           const std::vector<int>& pos,
+                           const std::vector<char>& removed, std::vector<int>& group)
 {
 	for (int c : tiles[idx].children)
-		if (pos.count(c) && !removed.count(c))
+		if (pos[c] >= 0 && !removed[c])
 			collectTracked(c, tiles, pos, removed, group);
 	group.push_back(idx);
 }
@@ -348,7 +370,9 @@ std::vector<int> chooseEvictions(const std::vector<CacheEntry>& tracked,
 	if ((int)tracked.size() <= maxTiles)
 		return result;
 
-	std::unordered_map<int, int> pos; // tile index -> position in tracked
+	// per tile index: position in tracked (-1 = not tracked); plain arrays, as this runs every
+	// frame while over budget and hash tables of thousands of entries cost milliseconds
+	std::vector<int> pos(tiles.size(), -1);
 	for (int i = 0; i < (int)tracked.size(); i++)
 		pos[tracked[i].idx] = i;
 
@@ -363,12 +387,12 @@ std::vector<int> chooseEvictions(const std::vector<CacheEntry>& tracked,
 
 	const double target = settings.evictDownToFraction * maxTiles;
 	size_t left = tracked.size();
-	std::unordered_set<int> removed;
+	std::vector<char> removed(tiles.size(), 0);
 	for (const CacheEntry& c : candidates)
 	{
 		if (left <= target)
 			break;
-		if (removed.count(c.idx))
+		if (removed[c.idx])
 			continue; // already taken as a descendant of an earlier candidate
 
 		std::vector<int> group;
@@ -378,7 +402,7 @@ std::vector<int> chooseEvictions(const std::vector<CacheEntry>& tracked,
 		bool keep = false;
 		for (int g : group)
 		{
-			const CacheEntry& e = tracked[pos.at(g)];
+			const CacheEntry& e = tracked[pos[g]];
 			if (e.workerOwned || !old(e))
 				keep = true;
 		}
@@ -387,7 +411,7 @@ std::vector<int> chooseEvictions(const std::vector<CacheEntry>& tracked,
 
 		for (int g : group)
 		{
-			removed.insert(g);
+			removed[g] = 1;
 			result.push_back(g);
 		}
 		left -= group.size();

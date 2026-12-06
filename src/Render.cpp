@@ -1081,7 +1081,7 @@ void Render::drawTile(Tile* tile, const SelClip& clip)
 	if (tile->getwGLMesh() != NULL)
 	if (drawWireFrame)
 	{
-		float alpha = (float) std::min(.6, tile->getCameraDistance()/4.0);
+		float alpha = tile->lineAlpha;
 		if (alpha > 0.02)
 		{
 			GLDraw* drawObject = tile->getwGLMesh()->getDrawObject();

@@ -29,6 +29,9 @@ public:
 	DataPoint from_string(std::string);
 
 	double distance = 0;
+	// distance from the eye to the point it looks at, in world space (set with the view matrix);
+	// the tile selection's render distance is measured in these
+	double eyeToTarget = 0;
 
 	DataPoint currentTarget = { 0,0,0 };
 	void reset();

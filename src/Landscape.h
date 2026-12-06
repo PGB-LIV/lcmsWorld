@@ -267,7 +267,9 @@ private:
 	int frame = 0;
 	SelOutput currentSelection;          // what drawTiles draws
 	std::unordered_set<int> prevRefined; // last frame's refined tiles (hysteresis)
-	int glTilesThisFrame = 0;            // GPU meshes still allowed this frame
+	// GPU meshes are made this frame only until this time (Settings::glMeshMsPerFrame)
+	std::chrono::steady_clock::time_point glMeshDeadline;
+	bool glMeshTimeLeft() { return std::chrono::steady_clock::now() < glMeshDeadline; }
 	TimeStamp lastUnloadLog = { 0 };
 
 	void buildSelectIndex();
@@ -275,11 +277,13 @@ private:
 	double modelMaxHeight();
 	SelSettings selectSettings();
 	SelInput makeSelectInput();
+	SelEye selectEye();
 	void prepareUsedTiles(const std::vector<int>& used);
 	void requestWantedTiles(const std::vector<SelWanted>& want);
 	void trackTile(Tile* tile);
 	void unloadOldTiles();
 	bool outsideFilter(Tile* tile);
+	float lineAlpha(int idx, const glm::dmat4& eyeFromModel, double pxPerEyeUnit);
 
 
 	std::vector<byte> serialiseTiles(Tile* tile);

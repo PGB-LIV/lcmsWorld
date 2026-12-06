@@ -3,7 +3,7 @@
 #include "Landscape.h"
 #include "MZScan.h"
 #include "Tile.h"
-#include <iostream>  
+#include <iostream>
 #include <algorithm>
 #include <set>
 #include <sstream>
@@ -1284,6 +1284,7 @@ void Landscape::makeMeshProcess(Tile* tile)
 		tile->drawStatus = DrawStatus::empty;
 		return;
 	}
+	lmesh->makeLineIndices(); // here, so the drawing thread only has to upload it
 
 	DrawStatus next = (status == DrawStatus::reCreatingMesh) ? DrawStatus::reCreateGLMesh : DrawStatus::noGLMesh;
 	tile->setMesh(lmesh, next);

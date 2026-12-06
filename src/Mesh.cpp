@@ -1,6 +1,7 @@
 #include "Structs.h"
 #include "Mesh.h"
 #include <iostream>
+#include <cmath>
 
 float Mesh::zscale = 1.0;
 float Mesh::logzscale = 1.0;
@@ -232,8 +233,36 @@ void Mesh::makeNormals2()
 	}
 }
 
+void Mesh::makeLineIndices()
+{
+	lineIndices.clear();
+	if (vb == NULL)
+		return;
+
+	auto baseRemoval = Settings::baseRemoval;
+	if ((Settings::showBaseWireframe) && (highDetail))
+		baseRemoval = -1;
+
+	// GLMesh uploads heights as their absolute values when the mesh has attributes, so
+	// the height test uses the same values
+	bool absHeights = attributeVec.size() > 1;
+	auto height = [&](unsigned int v) { return absHeights ? std::abs(vertex[v].y) : vertex[v].y; };
+
+	lineIndices.reserve(size * 4 / 6);
+	for (size_t i = 0; i + 5 < size; i += 6)
+	{
+		// leave out grid lines on very low quads
+		if (height(vb[i]) + height(vb[i + 1]) + height(vb[i + 2]) < baseRemoval)
+			continue;
+		lineIndices.push_back(vb[i]);
+		lineIndices.push_back(vb[i + 4]);
+		lineIndices.push_back(vb[i]);
+		lineIndices.push_back(vb[i + 2]);
+	}
+}
+
 Mesh::~Mesh()
-{	 
+{
  
 
 	/*

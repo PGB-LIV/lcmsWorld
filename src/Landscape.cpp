@@ -1736,7 +1736,28 @@ double Landscape::modelMaxHeight()
 SelSettings Landscape::selectSettings()
 {
 	return { Settings::cellPxAtDetail1, Settings::refineHysteresis, Settings::selectBudgetFraction,
-	         Settings::evictDownToFraction, Settings::keepFrames, Settings::focusFromBottom };
+	         Settings::evictDownToFraction, Settings::keepFrames, Settings::focusFromBottom,
+	         Settings::detailDistance };
+}
+
+// The camera for the render distance (SelEye). transformMatrix is projection * view * model
+// (Render::prepareView); without the projection it takes model space to eye space, so the eye
+// is where that maps the origin from, and its column lengths are the per-axis world scales
+// (the view is a rotation and translation).
+SelEye Landscape::selectEye()
+{
+	SelEye eye;
+	if (camera == NULL)
+		return eye; // camDist 0: no render distance
+	glm::dmat4 eyeFromModel = glm::inverse(glm::dmat4(Render::FixedProjectionMatrix)) * transformMatrix;
+	glm::dvec4 pos = glm::inverse(eyeFromModel) * glm::dvec4(0, 0, 0, 1);
+	for (int i = 0; i < 3; i++)
+	{
+		eye.pos[i] = pos[i] / pos.w;
+		eye.worldScale[i] = glm::length(glm::dvec3(eyeFromModel[i]));
+	}
+	eye.camDist = camera->eyeToTarget;
+	return eye;
 }
 
 SelInput Landscape::makeSelectInput()
@@ -1754,15 +1775,17 @@ SelInput Landscape::makeSelectInput()
 	in.maxHeight = modelMaxHeight();
 	in.isResident = [this](int idx) { return tileList[idx]->isDrawable(); };
 	in.prevRefined = &prevRefined;
-	in.budget = { maxTiles };
+	in.budget = { maxTiles, Settings::maxSelectedTiles };
 	in.settings = selectSettings();
+	in.eye = selectEye();
 	return in;
 }
 
 // Tiles the picture depends on: keep them, and finish any rebuild after a settings change.
 void Landscape::prepareUsedTiles(const std::vector<int>& used)
 {
-	glTilesThisFrame = Settings::GLtilesPerFrame;
+	glMeshDeadline = std::chrono::steady_clock::now()
+		+ std::chrono::microseconds((long long)(Settings::glMeshMsPerFrame * 1000));
 	for (int idx : used)
 	{
 		Tile* tile = tileList[idx];
@@ -1772,9 +1795,8 @@ void Landscape::prepareUsedTiles(const std::vector<int>& used)
 			tile->drawStatus = DrawStatus::reCreatingMesh;
 			makeMeshCallback(tile);
 		}
-		else if (tile->drawStatus == DrawStatus::reCreateGLMesh && glTilesThisFrame > 0)
+		else if (tile->drawStatus == DrawStatus::reCreateGLMesh && glMeshTimeLeft())
 		{
-			glTilesThisFrame--;
 			tile->drawStatus = DrawStatus::reCreatingGLMesh;
 			tile->setGLMesh(true);
 		}
@@ -1812,9 +1834,8 @@ void Landscape::requestWantedTiles(const std::vector<SelWanted>& want)
 			tile->drawStatus = DrawStatus::creatingMesh;
 			makeMeshCallback(tile);
 		}
-		else if (s == DrawStatus::noGLMesh && glTilesThisFrame > 0)
+		else if (s == DrawStatus::noGLMesh && glMeshTimeLeft())
 		{
-			glTilesThisFrame--;
 			tile->drawStatus = DrawStatus::creatingGLMesh;
 			tile->setGLMesh();
 		}
@@ -1831,7 +1852,9 @@ void Landscape::trackTile(Tile* tile)
 	trackedTiles.push_back(tile);
 }
 
-// Keeps the number of tracked tiles within maxTiles (TileSelect chooseEvictions).
+// Keeps the number of tracked tiles within maxTiles (TileSelect chooseEvictions), unloading for
+// at most Settings::unloadMsPerFrame a frame. chooseEvictions lists children before their
+// parents, so stopping part way never leaves a loaded child under an unloaded parent.
 void Landscape::unloadOldTiles()
 {
 	if ((int)trackedTiles.size() <= maxTiles)
@@ -1847,8 +1870,14 @@ void Landscape::unloadOldTiles()
 	}
 
 	int unloaded = 0;
-	for (int idx : chooseEvictions(entries, selTiles, frame, maxTiles, selectSettings()))
+	std::vector<int> evict = chooseEvictions(entries, selTiles, frame, maxTiles, selectSettings());
+	// for a limited time: the rest are unloaded in later frames, while still over budget
+	auto deadline = std::chrono::steady_clock::now()
+		+ std::chrono::microseconds((long long)(Settings::unloadMsPerFrame * 1000));
+	for (int idx : evict)
 	{
+		if (std::chrono::steady_clock::now() >= deadline)
+			break;
 		Tile* tile = tileList[idx];
 		if (tile->unLoad())
 		{
@@ -1866,6 +1895,32 @@ void Landscape::unloadOldTiles()
 		std::cout << "unloaded " << unloaded << " tiles, " << trackedTiles.size() << " of " << maxTiles << " in use\n";
 		lastUnloadLog = now;
 	}
+}
+
+// How visible a tile's wireframe is (0..1), from the on-screen spacing of its grid lines at
+// the tile's centre, as the web version does (scene.ts fadeOf): the smaller of the two cell
+// sides, measured as if facing the camera. None at Settings::lineFadeStartPx, full at
+// Settings::lineFadeFullPx, times Settings::lineMaxAlpha.
+float Landscape::lineAlpha(int idx, const glm::dmat4& eyeFromModel, double pxPerEyeUnit)
+{
+	const SelTile& s = selTiles[idx];
+	double mzCentre = (worldMzRange.min + worldMzRange.max) / 2.0;
+	double rtCentre = (worldLcRange.min + worldLcRange.max) / 2.0;
+	double x0 = (s.mzMin - mzCentre) * xScale, x1 = (s.mzMax - mzCentre) * xScale;
+	double z0 = (s.rtMin - rtCentre) * yScale, z1 = (s.rtMax - rtCentre) * yScale;
+	double cellX = (x1 - x0) / std::max(1, s.gridW);
+	double cellZ = (z1 - z0) / std::max(1, s.gridH);
+
+	// the clip-space w of the centre is its distance in front of the camera
+	glm::dvec4 centre = transformMatrix * glm::dvec4((x0 + x1) / 2, 0, (z0 + z1) / 2, 1);
+	double w = std::max(centre.w, 1e-4);
+	double lenX = glm::length(glm::dvec3(eyeFromModel * glm::dvec4(cellX, 0, 0, 0)));
+	double lenZ = glm::length(glm::dvec3(eyeFromModel * glm::dvec4(0, 0, cellZ, 0)));
+	double px = std::min(lenX, lenZ) * pxPerEyeUnit / w;
+
+	double span = std::max(1e-3, Settings::lineFadeFullPx - Settings::lineFadeStartPx);
+	double fade = std::min(std::max((px - Settings::lineFadeStartPx) / span, 0.0), 1.0);
+	return (float)(fade * Settings::lineMaxAlpha);
 }
 
 // The user's m/z and time filter: tiles wholly outside it are not drawn.
@@ -1890,6 +1945,12 @@ void Landscape::drawTiles()
 
 	checkReBuild();
 
+	// for the wireframe fade (lineAlpha): eye space from model space, and pixels per eye-space
+	// unit at distance 1 (transformMatrix is projection * view * model, see Render::prepareView)
+	glm::dmat4 projection = Render::FixedProjectionMatrix;
+	glm::dmat4 eyeFromModel = glm::inverse(projection) * transformMatrix;
+	double pxPerEyeUnit = projection[1][1] * viewport.y / 2;
+
 	// draw what the last selection chose (Landscape::updateLandscape): each tile whole, or
 	// clipped where it stands in for a child that is not loaded yet
 	for (const SelDraw& item : currentSelection.draw)
@@ -1897,6 +1958,9 @@ void Landscape::drawTiles()
 		Tile* tile = tileList[item.idx];
 		if (!tile->isDrawable() || outsideFilter(tile))
 			continue;
+		// no wireframe on a tile standing in for a child not loaded yet: its cells are large, so
+		// its lines would show fully, only to vanish when the child arrives
+		tile->lineAlpha = item.clip.on ? 0.0f : lineAlpha(item.idx, eyeFromModel, pxPerEyeUnit);
 		drawCallback(tile, item.clip);
 		tileDrawn(tile);
 	}

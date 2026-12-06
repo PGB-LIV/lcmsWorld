@@ -63,6 +63,12 @@ public:
 
 	bool highDetail = false;
 
+	// The wireframe's line list (pairs of vertex indices): for each quad (two triangles, six
+	// indices in vb) two of its edges; quads lower than Settings::baseRemoval are left out.
+	// Built on the mesh thread by makeLineIndices, so the drawing thread only uploads it (GLMesh).
+	std::vector<unsigned int> lineIndices;
+	void makeLineIndices();
+
 private:
 	MeshStatus status = MeshStatus::hasHandle;
 	bool _useVB = false;

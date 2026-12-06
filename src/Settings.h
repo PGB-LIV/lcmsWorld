@@ -30,18 +30,37 @@ public:
 	static inline double refineHysteresis = 0.8;
 	// the selector never asks for more than this fraction of the tile budget
 	static inline double selectBudgetFraction = 0.7;
+	// ... nor for more than this many tiles for one view (the web version's ceiling is about
+	// 1,430 grid tiles plus exact tiles; this value is our choice), so the rest of the budget
+	// keeps tiles from earlier views loaded. When it is reached, the least blocky tiles stay coarser.
+	static inline int maxSelectedTiles = 2000;
 	// when over budget, unload tiles until this fraction of the budget is left
 	static inline double evictDownToFraction = 0.9;
 	// a tile used within this many frames is never unloaded
 	static inline int keepFrames = 30;
+	// render distance (web "medium", its desktop default): beyond this many camera distances
+	// from the eye, tiles may be blockier by (distance / detailDistance)^2; 0 = full detail everywhere
+	static inline double detailDistance = 6;
 	// load order favours tiles near this point: centred across, this fraction of the view up from the bottom
 	static inline double focusFromBottom = 0.3;
 	// tile budget (tiles holding data) = min(RAM GB, tileBudgetMaxGB) * tileBudgetTilesPerGB + tileBudgetMinTiles
 	static inline int tileBudgetMinTiles = 2500;
-	static inline int tileBudgetTilesPerGB = 350;
+	// measured about 0.15 MB of process memory and 0.06 MB of graphics memory per tile
+	// (Angelica, 2026-12-06), so 800 tiles per GB leaves a wide margin
+	static inline int tileBudgetTilesPerGB = 800;
 	static inline int tileBudgetMaxGB = 12;
-	// at most this many tiles get GPU meshes made per frame (limits frame-time spikes)
-	static inline int GLtilesPerFrame = 500;
+	// A tile's wireframe fades with the on-screen spacing of its grid lines at the tile's centre
+	// (as the web version, WIREFRAME_CONFIG): invisible at lineFadeStartPx, full at lineFadeFullPx.
+	// Lines closer together than that would darken the picture.
+	static inline double lineFadeStartPx = 3;
+	static inline double lineFadeFullPx = 8;
+	// the wireframe's opacity when fully shown (the earlier C++ cap)
+	static inline double lineMaxAlpha = 0.6;
+	// GPU meshes are made for new tiles for at most this long per frame (limits frame-time spikes)
+	static inline double glMeshMsPerFrame = 8;
+	// tiles are unloaded for at most this long per frame (freeing tiles is slow); the rest wait
+	// for later frames, so the tile count can stay over the budget for a while
+	static inline double unloadMsPerFrame = 2;
 
 	static void setMouse() { 
 		if (Settings::mouseSpeed >= 50)

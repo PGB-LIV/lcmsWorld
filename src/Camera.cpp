@@ -466,6 +466,7 @@ void Camera::updateCamera(double time)
 		
 
 
+		eyeToTarget = glm::length(direction);
  		GlobalViewMatrix = glm::lookAt(
 			target_p + direction,           // Camera is here
 			target_p, // and looks here : at the same position, plus "direction"
@@ -539,6 +540,7 @@ void Camera::updateCamera(double time)
 	 //	glm::vec3 up = glm::cross(right, direction);
 
 		glm::vec3 up(0, 1, 0);
+		eyeToTarget = glm::length(currentPos - target_p);
 		GlobalViewMatrix = glm::lookAt(
 			currentPos,           // Camera is here
 			target_p, // and looks here : at the same position, plus "direction"

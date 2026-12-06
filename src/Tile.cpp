@@ -443,7 +443,7 @@ GLMesh* Tile::setGLMesh( bool recreate)
 	drawStatus = DrawStatus::creatingGLMesh;
 
 	numTileGLMeshesSet++;
-	 
+
 	{
 		auto standard = new GLMesh(mesh, true);
 		auto wire =  new GLMesh(mesh, standard);
