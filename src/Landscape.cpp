@@ -2671,17 +2671,16 @@ DataPoint Landscape::findDataPoint(mzFloat mz, lcFloat lc, signalFloat sig)
 
 
 
+// Must run on the main (OpenGL) thread: it deletes the tiles' GPU meshes.
+// Deletes every tile (tileList), not only the top-level ones (tiles).
 Landscape::~Landscape()
 {
-	for (auto tile : tiles)
+	for (auto tile : tileList)
 	{
-		tile->updateWorldRange();
-		tile->clearGLMesh();
-		tile->clearMesh();
-		delete tile;
+		delete tile->getGLMesh();
+		delete tile->getwGLMesh();
+		delete tile;   // ~Tile frees the CPU mesh and MZData
 	}
-
-
 }
 void Landscape::setDrawCallback(void(*callback)(Tile* mesh, bool isFading))
 {

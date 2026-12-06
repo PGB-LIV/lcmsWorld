@@ -461,7 +461,14 @@ void restartNow()
 	strcpy(path, "\"");
 	strcat(path, pathtofile);
 	strcat(path, "\" -restart");
+	// start the new instance without waiting for it, so this one can exit and free its memory
+	// (system() would wait until the new instance closed)
+#ifdef _WIN32
+	WinExec(path, SW_SHOW);
+#else
+	strcat(path, " &");
 	system(path);
+#endif
 
 	// (pathtofile);
 	//system(pathtofile, SW_SHOW);
@@ -508,27 +515,32 @@ void exitApp()
 
 void drawLoop(glm::dmat4 view)
 {
+	// a landscape retired by a builder thread is deleted here, on the OpenGL thread
+	if (Landscape* old = System::retired.exchange(nullptr))
+		delete old;
 
-	
-	if (getView() != NULL)
+	// read the pointer once: a builder thread may change System::primary during the frame
+	Landscape* landscape = getView();
+
+	if (landscape != NULL)
 	{
-		
+
 		Render::drawBaseMesh(false);
 		glClear( GL_DEPTH_BUFFER_BIT);
 		Render::drawBaseMesh(true);
 
 	//	glEnable(GL_CULL_FACE);
 
-		Render::readyTiles(getView());
-		getView()->drawTiles();
+		Render::readyTiles(landscape);
+		landscape->drawTiles();
 
-		getView()->updateLandscape(view);
+		landscape->updateLandscape(view);
 
 		glDisable(GL_DEPTH_TEST);
 		glDisable(GL_CULL_FACE);
-		getView()->drawAnnotations();
+		landscape->drawAnnotations();
 
-		getView()->drawCubes();
+		landscape->drawCubes();
 		
 		glEnable(GL_DEPTH_TEST);
 

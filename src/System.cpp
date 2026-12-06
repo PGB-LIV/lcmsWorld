@@ -9,6 +9,15 @@
 
 const static int maxThreads = 6;
  Landscape *System::primary = NULL;
+ std::atomic<Landscape*> System::retired{ nullptr };
+
+ // Called from builder threads instead of deleting primary there (see retired).
+ void System::retirePrimary()
+ {
+	 Landscape* l = primary;
+	 primary = NULL;
+	 retired = l;
+ }
  double System::frameTime = 1;
   int64 System::loopCount = 0;
     double System::systemMemory = 1.0;

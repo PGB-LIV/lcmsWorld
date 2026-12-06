@@ -307,7 +307,7 @@ void Builder::makeLandscape(std::string filename)
 {
 
 	if (System::primary != NULL)
-		delete System::primary;
+		System::retirePrimary();
 
 
 	System::primary = new Landscape();
@@ -342,8 +342,7 @@ void Builder::makeLandscape(std::string filename)
 			loader = new RawLoader(filename, RawLoader::rawReaderPath);
 #else
 			new Error(Error::ErrorType::file, "Raw files can only be loaded directly with Windows drivers installed.\nPlease convert to mzml.");
-			delete System::primary;
-			System::primary = NULL;
+			System::retirePrimary();
 			Globals::statusText = "";
 			return;
 #endif
@@ -449,8 +448,7 @@ void Builder::makeLandscape(std::string filename)
 
 		new Error(Error::ErrorType::file, error_string);
 		delete loader;
-		delete System::primary;
-		System::primary = NULL;
+		System::retirePrimary();
 		Globals::statusText = "";
 
 		Cache::closeCache();
@@ -485,8 +483,7 @@ void Builder::makeLandscape(std::string filename)
 
 		new Error(Error::ErrorType::file, error);
 		delete loader;
-		delete System::primary;
-		System::primary = NULL;
+		System::retirePrimary();
 		Globals::statusText = "";
 
 		Cache::closeCache();
