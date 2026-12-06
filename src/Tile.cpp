@@ -11,7 +11,8 @@ std::vector<Tile*> Tile::tileBuffer;
 
 static int version_number = 123;
  
-static int count_id = 0;
+// builder threads construct tiles concurrently, so the counter must be atomic
+static std::atomic<int> count_id{0};
 Tile::Tile(int lod, DataSource src, Landscape* o)
 {
 	owner = o;
@@ -481,8 +482,13 @@ void Tile::updateWorldRange(MZDataInfo info)
 
 void Tile::setChildren()
 {
+	// from geoWorld Tile.cpp: skip empty slots, and free the id lists and the buffer
+	// once the pointers are set, as they are not needed again
 	for (auto tile : tileBuffer)
 	{
+		if (tile == NULL)
+			continue;
+
 		int numIds = tile->childIds.size();
 
 		tile->children.resize(numIds);
@@ -491,7 +497,10 @@ void Tile::setChildren()
 			tile->children[i] = tileBuffer[tile->childIds[i]];
 			tile->children[i]->parent = tile;
 		}
+		std::vector<int>().swap(tile->childIds);
 	}
+
+	std::vector<Tile *>().swap(tileBuffer);
 }
 
 int Tile::deserialise(byte* buffer)
@@ -706,7 +715,7 @@ bool Tile::unLoad()
 }
 int numTileMeshesSet = 0;
 
-void Tile::setMesh(Mesh* m) 
+void Tile::setMesh(Mesh* m, DrawStatus next)
 {
 	lastLoaded = Globals::getCurrentTime();
 	//testing - move it to the front of the queue
@@ -724,8 +733,8 @@ void Tile::setMesh(Mesh* m)
 	}
 	mesh = m;
 
-	drawStatus = DrawStatus::noGLMesh;
- 
+	// last, so the mesh pointer is set before another thread can see the new state
+	drawStatus = next;
 }
 void Tile::clearGLMesh(bool rebuild)
 {
@@ -737,8 +746,9 @@ void Tile::clearGLMesh(bool rebuild)
 	
 	delete wglMesh;
 	delete glMesh;
- 
-	
+	glMesh = NULL;
+	wglMesh = NULL;
+
 	if (mesh == NULL)
 	{
 		drawStatus = DrawStatus::noMesh;
@@ -825,13 +835,11 @@ GLMesh* Tile::setGLMesh( bool recreate)
 		auto standard = new GLMesh(mesh, true);
 		auto wire =  new GLMesh(mesh, standard);
  
-		if (recreate)
-		{
-			if (wglMesh != NULL)
-				delete wglMesh;
-			if (glMesh != NULL)
-				delete glMesh;
-		}
+		// always free the old GPU meshes, whatever recreate is, so they are never leaked
+		if (wglMesh != NULL)
+			delete wglMesh;
+		if (glMesh != NULL)
+			delete glMesh;
 		wglMesh = wire;
 		glMesh = standard;
 
@@ -883,8 +891,8 @@ void Tile::deSerialiseData(const std::vector<byte> &buf)
 Tile::~Tile()
 {
 	 
-	//	if (mesh != NULL)
-	//		delete mesh;
+	// GPU meshes are freed on the main (OpenGL) thread before this, never here
+		delete mesh;
 		if (mzdata != NULL)
 			delete mzdata;
 

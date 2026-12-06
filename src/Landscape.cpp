@@ -2062,7 +2062,7 @@ void Landscape::drawTiles(const std::vector<Tile*> draw_tiles)
 
 		for (Tile* tile : draw_tiles)
 		{
-			int ds = (int)tile->drawStatus;
+			int ds = (int)tile->drawStatus.load();
 			cnt++;
 
 
@@ -2157,7 +2157,7 @@ void Landscape::drawTiles(const std::vector<Tile*> draw_tiles)
 
 		for (Tile* tile : draw_tiles)
 		{
-			int ds = (int)tile->drawStatus;
+			int ds = (int)tile->drawStatus.load();
 			cnt++;
 
 
@@ -2458,7 +2458,7 @@ void tileInfo(Tile* tile, std::string par)
 	}
 	
 }
-void Landscape::deSerialiseData(std::vector<byte> buffer, int viewLod)
+void Landscape::deSerialiseData(std::vector<byte> &buffer, int viewLod)
 {
 	int ptr = 0;
 
@@ -2486,6 +2486,7 @@ void Landscape::deSerialiseData(std::vector<byte> buffer, int viewLod)
 
 	std::cout << " Landscape range = " << worldSignalRange.max << "\n" << std::flush;
 
+	Tile::setBufferSize(numTiles);
 	for (int i=0; i < numTiles; i++)
 	{
 		Tile* tile = new Tile(this);

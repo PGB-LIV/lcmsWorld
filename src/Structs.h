@@ -139,7 +139,10 @@ struct DataPoint {
 //square MZdata has one mz array for each set of data - jagged has one for each scan
 enum class  MZDataType {square, jagged};
 
-enum class  DrawStatus {noData, loadingData, noMesh, creatingMesh, noGLMesh, creatingGLMesh , ready , deleting, reCreatingMesh, reCreatingGLMesh, reCreateMesh, reCreateGLMesh
+enum class  DrawStatus {noData, loadingData, noMesh, creatingMesh, noGLMesh, creatingGLMesh , ready , deleting, reCreatingMesh, reCreatingGLMesh, reCreateMesh, reCreateGLMesh,
+	// empty: the tile has no drawable data; it is never requested again. Must stay last
+	// (Tile::hasData compares states with >).
+	empty
 };
 enum class  MeshStatus { noData, hasHandle, loadingData,  ready };
 enum class  FadeStatus { initial, fading, complete };

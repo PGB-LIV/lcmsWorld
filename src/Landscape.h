@@ -69,7 +69,7 @@ public:
 	void clearLabels() { for (unsigned int i=0; i < labels.size(); i++)
 		clearLabels(i); }
 	std::vector<byte> serialiseData();
-	void deSerialiseData(std::vector<byte> buf, int viewLod);
+	void deSerialiseData(std::vector<byte> &buf, int viewLod);
 
  	Range<mzFloat> worldMzRange = { 3e37f,0 };
 	Range<lcFloat> worldLcRange = { 3e37f,0 };

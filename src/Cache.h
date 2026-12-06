@@ -1,6 +1,7 @@
 #pragma once
 #include <queue>
 #include <condition_variable>
+#include <atomic>
 class Cache
 {
 
@@ -33,7 +34,7 @@ public:
 	static int queueSize;
 
 	static bool cacheCacheFile;
-	static bool processQueue;
+	static std::atomic<bool> processQueue;
 
 	static std::string cacheFileEnding;
 	static std::fstream cacheFile;

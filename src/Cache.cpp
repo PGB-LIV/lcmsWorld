@@ -62,7 +62,7 @@ std::mutex Cache::cacheLock;
 
 std::vector<byte> Cache::dataCache;
 
-bool Cache::processQueue = true;
+std::atomic<bool> Cache::processQueue{ true };
 std::mutex Cache::loadmtx;
 std::condition_variable Cache::loadcv;
 std::vector<Tile*> Cache::loadQueue;
@@ -306,17 +306,17 @@ void Cache::processLoadQueue()
 	{
 		// std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
+		// loadQueue is only read under loadQueueLock. lck (loadmtx) is held all the time except
+		// while waiting, so loadDataFromCache cannot notify between this check and the wait.
+		loadQueueLock.lock();
 		if (loadQueue.empty())
 		{
 			queueSize = 0;
-			//wait
+			loadQueueLock.unlock();
 			loadcv.wait(lck);
 		}
 		else
 		{
-		 
-			loadQueueLock.lock();
-			
 
 			// just store the values so that they don't change during sort
 			for (auto t : loadQueue)
@@ -340,11 +340,9 @@ void Cache::processLoadQueue()
 
 			if ((tile->getScreenSize() <= 0.003) && (tile->LOD > 1) )
 			{
-				if (tile->drawStatus == DrawStatus::loadingData)
-				{
-
-					tile->drawStatus = DrawStatus::noData;
-				}
+				// only if still loadingData: the main thread may have changed it meanwhile
+				DrawStatus expected = DrawStatus::loadingData;
+				tile->drawStatus.compare_exchange_strong(expected, DrawStatus::noData);
 
 			}
 			else
@@ -387,22 +385,26 @@ void Cache::loadDataFromCache(Tile* tile)
 
 	loadQueue.push_back(tile);
 	loadQueueLock.unlock();
-	// notify loadqueue lock 
-	  loadcv.notify_all();
+	// Taking loadmtx waits until the load thread is really waiting (or busy), so the
+	// notify below cannot fall in the gap after it saw an empty queue.
+	{ std::lock_guard<std::mutex> g(loadmtx); }
+	loadcv.notify_all();
 	return;
 }
 
 
 void Cache::closeCache()
 {
-	// At the moment, only called when closing program
-	// hence just need to stop threads and close file
-	// In future, will need to close down nicely
-	
+	// Called when closing the program and by Builder after a failed load:
+	// stops the load and mesh threads, empties the queues and closes the file.
+
 	processQueue = false;
+	loadcv.notify_all();
+	makecv.notify_all();
 
 	int count = 0;
-	while (!Cache::loadQueueEnded && !Cache::makeQueueEnded)
+	// wait until both threads have ended
+	while (!(Cache::loadQueueEnded && Cache::makeQueueEnded))
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
@@ -448,26 +450,18 @@ void Cache::processmakeQueue()
 
 	while (processQueue)
 	{
-		if (makeQueue.empty())
+		Tile* tile;
 		{
-			//should really wait until gets notified
-		 	std::this_thread::sleep_for(std::chrono::microseconds(10));
-
-
-		}
-		else
-		{
-			makeQueueLock.lock();
-			Tile* tile = makeQueue.front();
- 
+			// sleep until makeMeshStandard adds a tile or closeCache stops the queue
+			std::unique_lock<std::mutex> lk(makeQueueLock);
+			makecv.wait(lk, [] { return !makeQueue.empty() || !processQueue; });
+			if (!processQueue)
+				break;
+			tile = makeQueue.front();
 			makeQueue.pop();
-			makeQueueLock.unlock();
-
-			tile->owner->makeMeshProcess(tile);
-
-
 		}
 
+		tile->owner->makeMeshProcess(tile);
 	}
 
 	makeQueueEnded = true;
@@ -481,9 +475,7 @@ void Cache::makeMeshStandard(Tile* tile)
 
   
 	makeQueue.push(tile);
- 
-	// should notify loadqueue lock
- 
+	makecv.notify_one();
 }
 
 
@@ -705,7 +697,7 @@ Landscape* Cache::loadMetaData(std::string fileName)
 		std::vector<byte> de_buffer(metaSize);
 		int length = Zip::UncompressData(&buffer[0], metaCompressedSize, &de_buffer[0], metaSize);
 		assert(length == metaSize);
-		buffer = de_buffer;
+		de_buffer.swap(buffer);
 	}
 
 	std::cout << "prepare landscape" << metaSize << "\n";

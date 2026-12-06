@@ -5,6 +5,7 @@
 #include "GLMesh.h"
 #include "MZData.h"
 #include <mutex>
+#include <atomic>
 #include <deque>
 #include "Fader.h"
  
@@ -33,7 +34,9 @@ public:
 	
  
  
-	void setMesh(Mesh* m);
+	// Stores the mesh, then sets drawStatus = next as its last step, so the main thread
+	// never sees the new state before the mesh pointer.
+	void setMesh(Mesh* m, DrawStatus next);
 	void updateWorldRange()
 	{
 		if (mzdata!=NULL)
@@ -65,7 +68,8 @@ public:
 
 	MZData* getMZData() { return mzdata; }
 
-	DrawStatus drawStatus = DrawStatus::noData;
+	// Written by the main, load and mesh threads, so it must be atomic.
+	std::atomic<DrawStatus> drawStatus{ DrawStatus::noData };
 	void setScreenSize(glm::mat4 matrix, glm::vec2 view);
 	
  
@@ -94,6 +98,16 @@ public:
 	//we are originally going to restore the childIds
    // only when we are finished, can we restore the pointers
 	static std::vector<Tile*> tileBuffer;
+
+	// from geoWorld Tile.h: size the buffer once before deserialising all tiles
+	static inline void setBufferSize(int new_size)
+	{
+		if (tileBuffer.capacity() < new_size)
+		{
+			tileBuffer.reserve(new_size);
+			tileBuffer.resize(new_size);
+		}
+	}
 
 	Range<mzFloat> getWorldMzRange() {
 		return owner->worldMzRange;
@@ -180,6 +194,9 @@ public:
 			return d;
 		if (!hasMzData)
 			return d;
+		// only a ready tile's data is safe to read here (other states may be changing it)
+		if (drawStatus != DrawStatus::ready)
+			return d;
 
  		auto res = mzdata->findClosest(s);
 		d.reserve(res.size());
@@ -202,6 +219,8 @@ public:
 		if (mzdata == NULL)
 			return d;
 		if (isBeingDrawn() == false)
+			return d;
+		if (drawStatus != DrawStatus::ready)
 			return d;
 		auto res = mzdata->findClosePoints(s);
 		d.reserve(res.size());

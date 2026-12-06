@@ -1255,7 +1255,7 @@ void Landscape::makeMeshProcess(Tile* tile)
 {
 	//	meshLock.lock();
 
-	auto status = tile->drawStatus;
+	DrawStatus status = tile->drawStatus;
 	Landscape* l = tile->owner;
 	// reCreatingMesh
 
@@ -1263,28 +1263,30 @@ void Landscape::makeMeshProcess(Tile* tile)
 
 	auto dataTile = tile->getMZData();
 
-	if (dataTile->size() == 0)
+	// Every path out of here must set a state, or the tile stays stuck in creatingMesh.
+	if (dataTile == NULL)
 	{
+		// data was unloaded: request it again
+		tile->drawStatus = DrawStatus::noData;
 		return;
 	}
 
-	// Mesh* lmesh = dataTile->makeMesh2(tile);
+	if (dataTile->size() == 0)
+	{
+		tile->drawStatus = DrawStatus::empty;
+		return;
+	}
+
 	Mesh* lmesh = l->makeMesh2(tile);
 
-	if (lmesh != NULL)
+	if (lmesh == NULL)
 	{
-		//	lmesh->setTexture(peakTexture);
-			//	lmesh->makeNormals();
-
-		tile->setMesh(lmesh);
-		//setMesh may set status normally, but do it here if the mesh is being recreated
-		if (status == DrawStatus::reCreatingMesh)
-		{
-			tile->drawStatus = DrawStatus::reCreateGLMesh;
-		}
-
-
+		tile->drawStatus = DrawStatus::empty;
+		return;
 	}
+
+	DrawStatus next = (status == DrawStatus::reCreatingMesh) ? DrawStatus::reCreateGLMesh : DrawStatus::noGLMesh;
+	tile->setMesh(lmesh, next);
 }
 
 
