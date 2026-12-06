@@ -20,8 +20,26 @@ public:
 #else
 	static inline float xScale_slider_max = 10;
 	static inline float xScale_slider_min = -10;
-	static inline float DetailConstant = .0005f;  
+	static inline float DetailConstant = .0005f;
 #endif
+
+	// Tile selection and memory (TileSelect.cpp; values from the web version, Selector.ts / Cache.ts)
+	// refine a tile when its largest on-screen cell is more than this / detail pixels (larger = coarser)
+	static inline double cellPxAtDetail1 = 24;
+	// a tile refined last frame is refined again down to this fraction of the threshold (no flicker)
+	static inline double refineHysteresis = 0.8;
+	// the selector never asks for more than this fraction of the tile budget
+	static inline double selectBudgetFraction = 0.7;
+	// when over budget, unload tiles until this fraction of the budget is left
+	static inline double evictDownToFraction = 0.9;
+	// a tile used within this many frames is never unloaded
+	static inline int keepFrames = 30;
+	// load order favours tiles near this point: centred across, this fraction of the view up from the bottom
+	static inline double focusFromBottom = 0.3;
+	// tile budget (tiles holding data) = min(RAM GB, tileBudgetMaxGB) * tileBudgetTilesPerGB + tileBudgetMinTiles
+	static inline int tileBudgetMinTiles = 2500;
+	static inline int tileBudgetTilesPerGB = 350;
+	static inline double tileBudgetMaxGB = 12;
 
 	static void setMouse() { 
 		if (Settings::mouseSpeed >= 50)

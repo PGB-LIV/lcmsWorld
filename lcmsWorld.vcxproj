@@ -244,6 +244,7 @@
     <ClCompile Include="src\System.cpp" />
     <ClCompile Include="src\texture.cpp" />
     <ClCompile Include="src\Tile.cpp" />
+    <ClCompile Include="src\TileSelect.cpp" />
     <ClCompile Include="src\Utils.cpp" />
     <ClCompile Include="src\Zip.cpp" />
     <ClCompile Include="src\zlib\adler32.c" />
@@ -470,6 +471,7 @@
     <ClInclude Include="src\SystemSetup.h" />
     <ClInclude Include="src\texture.hpp" />
     <ClInclude Include="src\Tile.h" />
+    <ClInclude Include="src\TileSelect.h" />
     <ClInclude Include="src\Utils.h" />
     <ClInclude Include="src\Zip.h" />
     <ClInclude Include="src\zlib\crc32.h" />
