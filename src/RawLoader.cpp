@@ -526,7 +526,7 @@ MZData* RawLoader::loadDataPartial()
 				maxChunkSize = 2 + (size / sections);
 				//temp test - trying to check when it goes wrong
 		
-				if (result->size() >= maxChunkSize)
+				if (result->size() >= maxChunkSize || result->info.num_points >= pointsPerChunk)
 				{
 					std::cout <<   " returning buffer of " << result->size() << "\n";
 					lineCopy = new MZScan(last_line);

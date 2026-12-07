@@ -632,9 +632,9 @@ MZData* MzmlLoader::loadDataPartial()
 				}
 
 
-				if (result->size() >= linesPerChunk)
+				if (result->size() >= linesPerChunk || result->info.num_points >= pointsPerChunk)
 				{
-					std::cout << result->size() << " returning buffer \n";
+					std::cout << result->size() << " returning buffer of " << result->info.num_points << " points\n";
 					lineCopy = new MZScan(last_line);
  
 					return result;

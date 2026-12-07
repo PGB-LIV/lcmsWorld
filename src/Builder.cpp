@@ -243,35 +243,16 @@ Tile* Builder::makeTiles(MZData* data, int lod, int threadId)
 }
 
 
-std::mutex testLock;
-
+// Runs on a builder thread: makes the tiles for one section of the file, then frees its slot
+// (making[threadId], set by makeLandscape before the thread starts).
 Tile* Builder::makeTilesBase(MZData* data, int threadId)
 {
-
-
-	//should probably already be set
-	making[threadId] = 1;
-	bool locked = false;
-	if (num_threads >= useThreads)
-	{
-		testLock.lock();
-		locked = true;
-	}
-	//	make_lock.lock();
-
 	Tile* result = makeTiles(data, 0, threadId);
 
 	//make tiles should delete data
 
-//	make_lock.unlock();
-
 	//clear the slot
 	making[threadId] = 0;
-	if (locked)
-	{
-		testLock.unlock();
-	}
-
 	num_threads--;
 	return result;
 }
@@ -389,32 +370,33 @@ void Builder::makeLandscape(std::string filename)
 		if (newData->size() == 0)
 			continue;
 
-#if 1
-
-		testLock.lock();
-		testLock.unlock();
-
-
-		//find a slot that is not in use
-		for (int i = 0; i < useThreads; i++)
+		// Wait for a free thread slot, so every section is built: at most useThreads sections
+		// are being built at once, which (with the section size) bounds memory while converting.
+		// (This used to rely on a lock that the last thread took when it started; if the next
+		// section was read before that thread started, no slot was free and it was dropped.)
+		int slot = -1;
+		while (slot < 0)
 		{
-
-			if (making[i] == 0)
+			if (Globals::closing)
 			{
-				num_threads++;
-				int nt = i;
-				std::thread t1(makeTilesBase, newData, nt);
-				making[nt] = 1;
-
-				//makeTilesBase(newData, nt);
-				t1.detach();
-				break;
+				std::cout << "abort load1 \n" << std::flush;
+				delete newData;
+				return;
 			}
+			for (int i = 0; i < useThreads; i++)
+				if (making[i] == 0)
+				{
+					slot = i;
+					break;
+				}
+			if (slot < 0)
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
 		}
 
-
-
-#endif
+		making[slot] = 1;
+		num_threads++;
+		std::thread t1(makeTilesBase, newData, slot);
+		t1.detach();
 
 
 	}
