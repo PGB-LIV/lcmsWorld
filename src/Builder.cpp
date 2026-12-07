@@ -62,6 +62,30 @@ Builder::errorType Builder::error = none;
 volatile int making[16] = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 };
 
 
+// How many pieces to cut a tile into: about one per childSize real points, so the pieces
+// come out near childSize, but no more than the fixed split (3x3, or 6x2 for a tile much
+// wider in m/z than in time). A fixed 3x3 cut of a tile just over the limit gave nine tiles
+// of a few hundred points. Small splits cut m/z only: the m/z cuts are placed by point count
+// (MZData::new_split), the time cuts by number of scans.
+static void evenSplit(long long realPoints, double childSize, bool wideInMz, int& splitX, int& splitY)
+{
+	int pieces = (int)std::ceil(realPoints / childSize);
+	if (pieces >= splitX * splitY)
+		return; // keep the fixed split
+	if (pieces < 2)
+		pieces = 2;
+	if (wideInMz || pieces <= 3)
+	{
+		splitX = pieces;
+		splitY = 1;
+	}
+	else
+	{
+		splitY = pieces <= 6 ? 2 : 3;
+		splitX = (pieces + splitY - 1) / splitY;
+	}
+}
+
 Tile* Builder::makeTiles(MZData* data, int lod, int threadId)
 {
 	//	auto thread_id = std::this_thread::get_id();
@@ -101,7 +125,15 @@ Tile* Builder::makeTiles(MZData* data, int lod, int threadId)
 	if (newX > mzSize)
 		newX = mzSize;
 
-	if ((lcSize * mzSize > size))
+	// Split while the tile holds more real points than one tile should.
+	// (This used to test lcSize * mzSize, the bounding box of scans x the longest scan;
+	// for sparse data that is far bigger than the real count, so bottom tiles came out
+	// small: median 734 points on Angelica, 53,074 tiles.)
+	long long realPoints = 0;
+	for (auto scan : data->getScans())
+		realPoints += scan->getSize();
+
+	if (realPoints > size)
 	{
 	 
 	 
@@ -159,6 +191,11 @@ Tile* Builder::makeTiles(MZData* data, int lod, int threadId)
 			splitX = 12;
 			splitY = 4;
 
+		}
+		else
+		{
+			double childSize = Cache::makeMetaFile ? pointsPerTileWeb : pointsPerTile;
+			evenSplit(realPoints, childSize, mzSize > lcSize * 6, splitX, splitY);
 		}
 
 #endif

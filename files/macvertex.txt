@@ -89,7 +89,7 @@ vertexAttributeI =  0;
 		{
 		UV.x = 0.25;
 		//these constants come from landscape viewdata peakheight , makemeseh zOffset , and landscape peakUV)
-		UV.y = .001 + vp.y / 3500 * 0.995f ;
+		UV.y = .001 + vp.y / 7000 * 0.995f ;
  		}
 	 
 

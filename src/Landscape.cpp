@@ -24,11 +24,12 @@
 
 Landscape::Landscape()
 {
-	//defines aspect ratio of default view
+	//defines aspect ratio of default view; the first value is the peak height, which the
+	//shaders' colour scale also uses (files/vertex.txt, files/macvertex.txt: keep them equal)
 #if TOC_VERSION
-	viewData = { 3500,40000*4,40000 };
+	viewData = { 7000,40000*4,40000 };
 #else
-	viewData = { 3500,40000 * 16/9,40000 };
+	viewData = { 7000,40000 * 16/9,40000 };
 #endif
  
 	// The memory budget, in data points held by loaded tiles, never changes during the session.
