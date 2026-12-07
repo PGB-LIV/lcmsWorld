@@ -265,17 +265,18 @@ struct SelNodeLess {
 };
 
 // from Selector.ts select (without the render-distance limits, unknown tiles and SizeCache;
-// every tile costs 1 against the tile budget)
+// a tile costs its points against the budget, where the web counts grid tiles and exact-tile
+// bytes separately)
 SelOutput selectTiles(const SelInput& in)
 {
 	const std::vector<SelTile>& tiles = *in.tiles;
 	const SelSettings& s = in.settings;
 	const std::array<SelPlane, 6> planes = frustumPlanes(in.vp);
 	SelOutput out;
-	double maxCost = in.budget.maxTiles * s.selectBudgetFraction;
+	double maxCost = in.budget.maxPoints * s.selectBudgetFraction;
 	if (in.budget.maxSelected > 0)
-		maxCost = std::min(maxCost, (double)in.budget.maxSelected);
-	int cost = 0;
+		maxCost = std::min(maxCost, in.budget.maxSelected);
+	double cost = 0;
 	std::priority_queue<SelNode, std::vector<SelNode>, SelNodeLess> heap;
 
 	auto visible = [&](int idx) {
@@ -284,7 +285,7 @@ SelOutput selectTiles(const SelInput& in)
 	// the blockiest tile is decided first, so if the budget runs out it is the
 	// least blocky tiles that stay coarse
 	auto add = [&](int idx, int fallback) {
-		cost += 1;
+		cost += tileCost(tiles[idx]);
 		heap.push({ idx, fallback, visibleCellPx(tiles[idx], in.t, in.vp, in.viewW, in.viewH, in.maxHeight) });
 	};
 
@@ -330,10 +331,14 @@ SelOutput selectTiles(const SelInput& in)
 			if (n.px > threshold)
 			{
 				std::vector<int> kids;
+				double kidsCost = 0;
 				for (int c : children)
 					if (visible(c)) // off-screen tiles are never requested
+					{
 						kids.push_back(c);
-				if (cost + (int)kids.size() <= maxCost)
+						kidsCost += tileCost(tiles[c]);
+					}
+				if (cost + kidsCost <= maxCost)
 				{
 					out.refined.insert(idx);
 					for (int c : kids)
@@ -360,14 +365,22 @@ static void collectTracked(int idx, const std::vector<SelTile>& tiles,
 	group.push_back(idx);
 }
 
+double tileCost(const SelTile& tile)
+{
+	return std::max(1, tile.points);
+}
+
 // from Cache.ts evict, with one tile kind and decision 3 of PLAN_TILE_MEMORY:
 // a tile is unloaded together with all its tracked descendants, deepest first.
 std::vector<int> chooseEvictions(const std::vector<CacheEntry>& tracked,
                                  const std::vector<SelTile>& tiles,
-                                 int frame, int maxTiles, const SelSettings& settings)
+                                 int frame, double maxPoints, const SelSettings& settings)
 {
 	std::vector<int> result;
-	if ((int)tracked.size() <= maxTiles)
+	double left = 0;   // points held by tracked tiles not (yet) chosen for eviction
+	for (const CacheEntry& e : tracked)
+		left += tileCost(tiles[e.idx]);
+	if (left <= maxPoints)
 		return result;
 
 	// per tile index: position in tracked (-1 = not tracked); plain arrays, as this runs every
@@ -385,8 +398,7 @@ std::vector<int> chooseEvictions(const std::vector<CacheEntry>& tracked,
 	std::stable_sort(candidates.begin(), candidates.end(),
 		[](const CacheEntry& a, const CacheEntry& b) { return a.lastUsedFrame < b.lastUsedFrame; });
 
-	const double target = settings.evictDownToFraction * maxTiles;
-	size_t left = tracked.size();
+	const double target = settings.evictDownToFraction * maxPoints;
 	std::vector<char> removed(tiles.size(), 0);
 	for (const CacheEntry& c : candidates)
 	{
@@ -413,8 +425,8 @@ std::vector<int> chooseEvictions(const std::vector<CacheEntry>& tracked,
 		{
 			removed[g] = 1;
 			result.push_back(g);
+			left -= tileCost(tiles[g]);
 		}
-		left -= group.size();
 	}
 	return result;
 }

@@ -18,6 +18,9 @@ struct SelTile {
 	double mzMin, mzMax, rtMin, rtMax;   // data ranges (Tile::mzRange, Tile::lcRange)
 	int gridW, gridH;                    // cells along m/z and time; <= 0 is treated as 1
 	std::vector<int> children;           // indices of child tiles
+	// data points the tile holds (Tile::numDataPoints, from the file's index): its cost
+	// against the budgets, as memory grows with points, not with tiles; < 1 counts as 1
+	int points = 1;
 };
 
 // model x = (mz - mzCentre) * kx, model z = (rt - rtCentre) * kz, model y = height
@@ -27,9 +30,10 @@ struct SelTransform { double mzCentre, rtCentre, kx, kz; };
 struct SelClip { bool on; double x0, x1, z0, z1; };
 struct SelDraw { int idx; SelClip clip; };
 struct SelWanted { int idx; double priority; };
-// maxTiles: the cache limit (tiles holding data); maxSelected: the most tiles one view may
-// use, so the rest of the cache keeps tiles from earlier views (<= 0: no separate limit)
-struct SelBudget { int maxTiles; int maxSelected = 0; };
+// Budgets are in data points (SelTile::points). maxPoints: the cache limit (points in tiles
+// holding data); maxSelected: the most points one view may use, so the rest of the cache
+// keeps tiles from earlier views (<= 0: no separate limit)
+struct SelBudget { double maxPoints; double maxSelected = 0; };
 
 // Tunable values, filled from Settings.h by the caller (this module does not include it).
 struct SelSettings {
@@ -90,10 +94,13 @@ double farFactor(const SelTile& tile, const SelTransform& t, double maxHeight,
 // One loaded (or loading) tile, for eviction.
 struct CacheEntry { int idx; int lastUsedFrame; bool isRoot; bool workerOwned; };
 
+// The cost of one tile against the budgets: its points, at least 1.
+double tileCost(const SelTile& tile);
+
 // Returns tile indices to unload, deepest descendants before their ancestors.
-// Nothing unless more than maxTiles are tracked; then least recently used first, never a
-// root, a worker-owned tile or a tile used within keepFrames, until at most
-// evictDownToFraction * maxTiles are left. A tile goes together with its tracked descendants.
+// Nothing unless the tracked tiles hold more than maxPoints; then least recently used first,
+// never a root, a worker-owned tile or a tile used within keepFrames, until at most
+// evictDownToFraction * maxPoints are left. A tile goes together with its tracked descendants.
 std::vector<int> chooseEvictions(const std::vector<CacheEntry>& tracked,
                                  const std::vector<SelTile>& tiles,
-                                 int frame, int maxTiles, const SelSettings& settings);
+                                 int frame, double maxPoints, const SelSettings& settings);

@@ -76,10 +76,10 @@ public:
 			|| s == DrawStatus::reCreateGLMesh || s == DrawStatus::reCreatingGLMesh;
 	}
 
-	// Used by Landscape's tile selection (TileSelect) and its tile budget.
+	// Used by Landscape's tile selection (TileSelect) and its memory budget (in points).
 	int selIndex = -1;        // position in Landscape::tileList and Landscape::selTiles
 	int gridW = 0, gridH = 0; // cells along m/z and time of square tiles, set with the data; 0 = unknown
-	bool tracked = false;     // counted against the tile budget (in Landscape::trackedTiles)
+	bool tracked = false;     // its points count against the memory budget (in Landscape::trackedTiles)
 	int lastUsedFrame = 0;    // last frame the selection used or wanted the tile
 	int getNumDataPoints() { return numDataPoints; }
 	void setGridSize();

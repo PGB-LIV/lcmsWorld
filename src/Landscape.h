@@ -262,8 +262,8 @@ private:
 	std::vector<SelTile> selTiles;       // index = position in tileList
 	std::vector<int> selRoots;           // the top-level tiles
 	std::vector<char> selIsRoot;         // per tile: a top-level tile (never unloaded)
-	std::vector<Tile*> trackedTiles;     // tiles holding or loading data, counted against maxTiles
-	int maxTiles = 0;                    // tile budget, fixed for the session
+	std::vector<Tile*> trackedTiles;     // tiles holding or loading data; their points count against maxPoints
+	double maxPoints = 0;                // memory budget in data points, fixed for the session
 	int frame = 0;
 	SelOutput currentSelection;          // what drawTiles draws
 	std::unordered_set<int> prevRefined; // last frame's refined tiles (hysteresis)
@@ -282,6 +282,7 @@ private:
 	void requestWantedTiles(const std::vector<SelWanted>& want);
 	void trackTile(Tile* tile);
 	void unloadOldTiles();
+	double trackedPoints();
 	bool outsideFilter(Tile* tile);
 	float lineAlpha(int idx, const glm::dmat4& eyeFromModel, double pxPerEyeUnit);
 

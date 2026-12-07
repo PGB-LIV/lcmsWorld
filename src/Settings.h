@@ -28,12 +28,14 @@ public:
 	static inline double cellPxAtDetail1 = 24;
 	// a tile refined last frame is refined again down to this fraction of the threshold (no flicker)
 	static inline double refineHysteresis = 0.8;
-	// the selector never asks for more than this fraction of the tile budget
+	// Memory is budgeted in data points held by loaded tiles (each tile's point count is in the
+	// file's index), since memory grows with points, not with the number of tiles.
+	// the selector never asks for more than this fraction of the memory budget
 	static inline double selectBudgetFraction = 0.7;
-	// ... nor for more than this many tiles for one view (the web version's ceiling is about
-	// 1,430 grid tiles plus exact tiles; this value is our choice), so the rest of the budget
-	// keeps tiles from earlier views loaded. When it is reached, the least blocky tiles stay coarser.
-	static inline int maxSelectedTiles = 2000;
+	// ... nor for more than this many points for one view, so the rest of the budget keeps
+	// tiles from earlier views loaded. When it is reached, the least blocky tiles stay coarser.
+	// (A choice: the earlier ceiling of 2,000 tiles at the 3,000-point grid-tile size.)
+	static inline double maxSelectedPoints = 6e6;
 	// when over budget, unload tiles until this fraction of the budget is left
 	static inline double evictDownToFraction = 0.9;
 	// a tile used within this many frames is never unloaded
@@ -43,12 +45,13 @@ public:
 	static inline double detailDistance = 6;
 	// load order favours tiles near this point: centred across, this fraction of the view up from the bottom
 	static inline double focusFromBottom = 0.3;
-	// tile budget (tiles holding data) = min(RAM GB, tileBudgetMaxGB) * tileBudgetTilesPerGB + tileBudgetMinTiles
-	static inline int tileBudgetMinTiles = 2500;
-	// measured about 0.15 MB of process memory and 0.06 MB of graphics memory per tile
-	// (Angelica, 2026-12-06), so 800 tiles per GB leaves a wide margin
-	static inline int tileBudgetTilesPerGB = 800;
-	static inline int tileBudgetMaxGB = 12;
+	// memory budget (points in loaded tiles) = min(RAM, budgetMaxGB) * budgetRamFraction / budgetBytesPerPoint
+	// Loaded tiles may use about this fraction of the computer's memory (a choice, 2026-12-07):
+	static inline double budgetRamFraction = 0.25;
+	// process memory per loaded point: measured 196 (HeLa profile mzML), 259 (Angelica) and
+	// 364 (HeLa raw) bytes; graphics memory was 87-140 bytes per point (2026-12-07)
+	static inline double budgetBytesPerPoint = 360;
+	static inline int budgetMaxGB = 12;
 	// A tile's wireframe fades with the on-screen spacing of its grid lines at the tile's centre
 	// (as the web version, WIREFRAME_CONFIG): invisible at lineFadeStartPx, full at lineFadeFullPx.
 	// Lines closer together than that would darken the picture.

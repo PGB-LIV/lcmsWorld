@@ -31,11 +31,10 @@ Landscape::Landscape()
 	viewData = { 3500,40000 * 16/9,40000 };
 #endif
  
-	// The tile budget never changes during the session (tiles hold at most ~6,000 points each,
-	// so a count of tiles is a fair measure of memory).
-	int gb = std::min((int) (System::systemMemory+.5), Settings::tileBudgetMaxGB);
-	maxTiles = Settings::tileBudgetMinTiles + gb * Settings::tileBudgetTilesPerGB;
- 	std::cout << "tile budget " << maxTiles << " tiles for " << gb << " GB\n";
+	// The memory budget, in data points held by loaded tiles, never changes during the session.
+	double gb = std::min(System::systemMemory, (double)Settings::budgetMaxGB);
+	maxPoints = gb * 1024 * 1024 * 1024 * Settings::budgetRamFraction / Settings::budgetBytesPerPoint;
+ 	std::cout << "memory budget " << maxPoints / 1e6 << " M points for " << gb << " GB\n";
 	Range<mzFloat> t1;
 	t1.min = mzFloat_max;
 	t1.max = mzFloat_min;
@@ -1696,6 +1695,7 @@ void Landscape::buildSelectIndex()
 		s.rtMax = tile->lcRange.max;
 		for (Tile* child : tile->getChildren())
 			s.children.push_back(child->selIndex);
+		s.points = tile->getNumDataPoints();
 		updateSelGrid(tile);
 	}
 
@@ -1775,7 +1775,7 @@ SelInput Landscape::makeSelectInput()
 	in.maxHeight = modelMaxHeight();
 	in.isResident = [this](int idx) { return tileList[idx]->isDrawable(); };
 	in.prevRefined = &prevRefined;
-	in.budget = { maxTiles, Settings::maxSelectedTiles };
+	in.budget = { maxPoints, Settings::maxSelectedPoints };
 	in.settings = selectSettings();
 	in.eye = selectEye();
 	return in;
@@ -1852,12 +1852,21 @@ void Landscape::trackTile(Tile* tile)
 	trackedTiles.push_back(tile);
 }
 
-// Keeps the number of tracked tiles within maxTiles (TileSelect chooseEvictions), unloading for
-// at most Settings::unloadMsPerFrame a frame. chooseEvictions lists children before their
+// Points held by tracked tiles (the budget's measure).
+double Landscape::trackedPoints()
+{
+	double points = 0;
+	for (Tile* tile : trackedTiles)
+		points += tileCost(selTiles[tile->selIndex]);
+	return points;
+}
+
+// Keeps the points held by tracked tiles within maxPoints (TileSelect chooseEvictions), unloading
+// for at most Settings::unloadMsPerFrame a frame. chooseEvictions lists children before their
 // parents, so stopping part way never leaves a loaded child under an unloaded parent.
 void Landscape::unloadOldTiles()
 {
-	if ((int)trackedTiles.size() <= maxTiles)
+	if (trackedPoints() <= maxPoints)
 		return;
 
 	std::vector<CacheEntry> entries;
@@ -1870,7 +1879,7 @@ void Landscape::unloadOldTiles()
 	}
 
 	int unloaded = 0;
-	std::vector<int> evict = chooseEvictions(entries, selTiles, frame, maxTiles, selectSettings());
+	std::vector<int> evict = chooseEvictions(entries, selTiles, frame, maxPoints, selectSettings());
 	// for a limited time: the rest are unloaded in later frames, while still over budget
 	auto deadline = std::chrono::steady_clock::now()
 		+ std::chrono::microseconds((long long)(Settings::unloadMsPerFrame * 1000));
@@ -1892,7 +1901,8 @@ void Landscape::unloadOldTiles()
 	TimeStamp now = Globals::getCurrentTime();
 	if (unloaded > 0 && now.time - lastUnloadLog.time > 1e6)
 	{
-		std::cout << "unloaded " << unloaded << " tiles, " << trackedTiles.size() << " of " << maxTiles << " in use\n";
+		std::cout << "unloaded " << unloaded << " tiles; in use " << trackedTiles.size() << " tiles, "
+			<< trackedPoints() / 1e6 << " of " << maxPoints / 1e6 << " M points\n";
 		lastUnloadLog = now;
 	}
 }

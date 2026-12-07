@@ -137,7 +137,7 @@ static SelOutput run(const Cam& c, std::function<bool(int)> isResident, const st
 	in.viewW = W; in.viewH = H; in.detail = 5; in.maxHeight = 0.35;
 	in.isResident = isResident;
 	in.prevRefined = &prev;
-	in.budget = { maxTiles };
+	in.budget = { (double)maxTiles }; // test tiles hold 1 point each unless set
 	in.settings = WEB;
 	return selectTiles(in);
 }
@@ -166,6 +166,32 @@ static void neverAsksMoreThan70Percent()
 		if (!s.want.empty()) ok = false;
 	}
 	check(ok, "never asks for more than 70 % of the budget, at any zoom");
+}
+
+// new case (point budget): with heavy tiles the same budget buys fewer of them, and what one
+// view uses never costs more than 70 % of the budget in points
+static void budgetCountsPoints()
+{
+	std::vector<SelTile> saved = tiles;
+	for (SelTile& t : tiles)
+		t.points = 20;
+	bool ok = true;
+	bool fewer = false;
+	for (double d : { 1.0, 0.5, 0.3, 0.15, 0.05 })
+	{
+		SelOutput s = run(vpAt(d), all, none);
+		std::set<int> used(s.used.begin(), s.used.end());
+		double points = 0;
+		for (int i : used) points += tileCost(tiles[i]);
+		if (points > DEFAULT_TILES * WEB.selectBudgetFraction) ok = false;
+		std::swap(tiles, saved); // the same view with every tile holding 1 point
+		SelOutput light = run(vpAt(d), all, none);
+		std::swap(tiles, saved);
+		if (s.used.size() < light.used.size()) fewer = true;
+	}
+	tiles = saved;
+	check(ok, "a view never uses more than 70 % of the budget, counted in points");
+	check(fewer, "heavy tiles: the same budget refines less somewhere (the test exercises it)");
 }
 
 // selector.test.ts:154
@@ -446,9 +472,10 @@ static void zeroOutOfView()
 	check(ok && checked > 0, "visibleCellPx is 0 for a tile with no part of its box in view");
 }
 
-// ---- cache.test.ts, adapted: one tile kind, a count budget, and decision 3 (a tile goes
-// together with its tracked descendants). Eviction starts only when more than maxTiles are
-// tracked (the web `need` argument is not ported). ----
+// ---- cache.test.ts, adapted: one tile kind, a budget in points, and decision 3 (a tile goes
+// together with its tracked descendants). Test tiles hold 1 point unless set, so these budgets
+// read as tile counts. Eviction starts only when the tracked tiles hold more than the budget
+// (the web `need` argument is not ported). ----
 
 static std::vector<SelTile> flatTiles(int n)
 {
@@ -532,12 +559,32 @@ static void oldTileEvictedWithChildrenFirst()
 	check(got == std::vector<int>({ 20, 10, 11, 1 }), "an old tile with old loaded children is evicted together with them, children first");
 }
 
+// new case (point budget): eviction counts points, not tiles
+static void evictionCountsPoints()
+{
+	// 2 tiles, budget 50: tile 0 (old) holds 100 points, tile 1 (in use) 1 point
+	auto t = flatTiles(2);
+	auto e = entries({ 0, 1 }, { 0, 41 });
+	bool ok = chooseEvictions(e, t, 41, 50, WEB).empty(); // 2 points: under budget
+	t[0].points = 100;
+	ok = ok && chooseEvictions(e, t, 41, 50, WEB) == std::vector<int>{ 0 };
+	// 4 old tiles of 10 points and one of 40, budget 70 (goal <= 63): the oldest goes first
+	// until the points left reach the goal, however many tiles that is
+	auto t2 = flatTiles(5);
+	for (int i = 0; i < 4; i++) t2[i].points = 10;
+	t2[4].points = 40;
+	auto e2 = entries({ 0, 1, 2, 3, 4 }, { 1, 2, 3, 4, 5 });
+	ok = ok && chooseEvictions(e2, t2, 41, 70, WEB) == std::vector<int>({ 0, 1 });
+	check(ok, "eviction counts points: one heavy tile can be over budget, and enough tiles go to reach the goal");
+}
+
 int main()
 {
 	makeIndex();
 	std::printf("synthetic index: %d tiles\n", (int)tiles.size());
 
 	neverAsksMoreThan70Percent();
+	budgetCountsPoints();
 	noBlockyDrawnTiles();
 	longThinTileRefined();
 	settlesAndStaysStill(1);
@@ -558,6 +605,7 @@ int main()
 	usedTenFramesAgoNotEvicted();
 	rootsAndPinnedDescendants();
 	oldTileEvictedWithChildrenFirst();
+	evictionCountsPoints();
 
 	if (failures == 0)
 	{
